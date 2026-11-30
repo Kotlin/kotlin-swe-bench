@@ -65,7 +65,7 @@ timeout_sec = 1800.0
 network_mode = "no-network"
 
 [environment]
-docker_image = "docker.io/swerebenchv2/arkivanov-decompose:734-6f24983"
+docker_image = "ghcr.io/jetbrains/kotlin-swe-bench-2/swerebenchv2_arkivanov-decompose:734-6f24983"
 workdir = "/Decompose"
 storage_mb = 5120
 build_timeout_sec = 1800.0
