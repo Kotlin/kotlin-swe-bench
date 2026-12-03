@@ -1,4 +1,4 @@
-FROM docker.io/swerebenchv2/arkivanov-decompose:734-6f24983
+FROM ghcr.io/jetbrains/kotlin-swe-bench-2/swerebenchv2_arkivanov-decompose:734-6f24983
 ENV _JAVA_OPTIONS=-Djava.net.preferIPv4Stack=true
 RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 COPY seal_git_history.sh /tmp/seal_git_history.sh
