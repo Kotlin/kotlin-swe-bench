@@ -12,3 +12,4 @@ pinterest_ktlint base Dockerfile.base
 pinterest_ktlint base-JDK-17 Dockerfile.base-JDK-17
 square_okhttp base-JDK-17 Dockerfile.base-JDK-17
 square_okhttp base-JDK-8 Dockerfile.base-JDK-8
+thunderbird_thunderbird-android base-JDK-21 Dockerfile.base-JDK-21

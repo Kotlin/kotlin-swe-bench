@@ -1,0 +1,14 @@
+// Image warm-up only. Robolectric downloads its android-all jars at test execution
+// time from Maven Central; when ROBOLECTRIC_REPO_URL is set (Dockerfile build arg)
+// the download goes to that repository instead, e.g. a Maven Central mirror, so an
+// image build is not blocked by Maven Central rate limiting. The jars land in the
+// same ~/.m2 location either way. Not installed by the verifier.
+def repoUrl = System.getenv("ROBOLECTRIC_REPO_URL")
+if (repoUrl) {
+    gradle.taskGraph.whenReady { graph ->
+        graph.allTasks.findAll { it instanceof Test }.each { task ->
+            task.systemProperty("robolectric.dependency.repo.url", repoUrl)
+            task.systemProperty("robolectric.dependency.repo.id", "mavenCentral")
+        }
+    }
+}
