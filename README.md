@@ -7,13 +7,13 @@ A snapshot of the previous version (Benchmark 1.0) is preserved on the [`kotlina
 An agent receives a repository at a fixed base revision and a natural-language task description, and produces a patch. A verifier then runs tests against that patch. A task is resolved when the tests pass, and the primary metric is the resolution rate across tasks. The benchmark evaluates a complete agent setup, _i.e.,_ model, agent harness, reasoning effort, and time limit, not just a model.
 
 ## Dataset
-The dataset consists of 100 tasks. 70 tasks are mined from the open-source repositories, 30 - from closed-source internal JetBrains projects. The closed-source tasks are not published.
+The dataset consists of 101 tasks. 71 tasks are mined from the open-source repositories, 30 - from closed-source internal JetBrains projects. The closed-source tasks are not published.
 
 | Repository | License | Open tasks |
 |---|---|---:|
 | [thunderbird/thunderbird-android](https://github.com/thunderbird/thunderbird-android) | Apache-2.0 | 12 |
 | [wordpress-mobile/WordPress-Android](https://github.com/wordpress-mobile/WordPress-Android) | GPL-2.0 | 12 |
-| [ankidroid/Anki-Android](https://github.com/ankidroid/Anki-Android) | GPL-3.0 | 6 |
+| [ankidroid/Anki-Android](https://github.com/ankidroid/Anki-Android) | GPL-3.0 | 7 |
 | [bkbnio/kompendium](https://github.com/bkbnio/kompendium) | MIT | 3 |
 | [detekt/detekt](https://github.com/detekt/detekt) | Apache-2.0 | 3 |
 | [graphql-java-kickstart/graphql-java-tools](https://github.com/graphql-java-kickstart/graphql-java-tools) | MIT | 3 |
@@ -36,7 +36,7 @@ The dataset consists of 100 tasks. 70 tasks are mined from the open-source repos
 | [oss-review-toolkit/ort](https://github.com/oss-review-toolkit/ort) | Apache-2.0 | 1 |
 | [societe-generale/github-crawler](https://github.com/societe-generale/github-crawler) | Apache-2.0 | 1 |
 | [supabase-community/supabase-kt](https://github.com/supabase-community/supabase-kt) | MIT | 1 |
-| **Total** | | **70** |
+| **Total** | | **71** |
 
 ## How tasks are evaluated
 
