@@ -1,0 +1,1370 @@
+diff --git a/.idea/codeStyles/Project.xml b/.idea/codeStyles/Project.xml
+index d1084871bb2..19924b6c118 100644
+--- a/.idea/codeStyles/Project.xml
++++ b/.idea/codeStyles/Project.xml
+@@ -50,6 +50,10 @@
+       <option name="NAME_COUNT_TO_USE_STAR_IMPORT" value="99" />
+       <option name="NAME_COUNT_TO_USE_STAR_IMPORT_FOR_MEMBERS" value="99" />
+       <option name="ALLOW_TRAILING_COMMA" value="true" />
++      <option name="ALLOW_TRAILING_COMMA_COLLECTION_LITERAL_EXPRESSION" value="true" />
++      <option name="ALLOW_TRAILING_COMMA_TYPE_ARGUMENT_LIST" value="true" />
++      <option name="ALLOW_TRAILING_COMMA_INDICES" value="true" />
++      <option name="ALLOW_TRAILING_COMMA_VALUE_ARGUMENT_LIST" value="true" />
+       <option name="CODE_STYLE_DEFAULTS" value="KOTLIN_OFFICIAL" />
+     </JetCodeStyleSettings>
+     <codeStyleSettings language="JAVA">
+@@ -444,4 +448,4 @@
+       </indentOptions>
+     </codeStyleSettings>
+   </code_scheme>
+-</component>
+\ No newline at end of file
++</component>
+diff --git a/app-common/src/main/kotlin/net/thunderbird/app/common/AppCommonModule.kt b/app-common/src/main/kotlin/net/thunderbird/app/common/AppCommonModule.kt
+index a0efc3871bd..d88df211fe9 100644
+--- a/app-common/src/main/kotlin/net/thunderbird/app/common/AppCommonModule.kt
++++ b/app-common/src/main/kotlin/net/thunderbird/app/common/AppCommonModule.kt
+@@ -1,6 +1,5 @@
+ package net.thunderbird.app.common
+ 
+-import com.fsck.k9.K9
+ import com.fsck.k9.legacyCommonAppModules
+ import com.fsck.k9.legacyCoreModules
+ import com.fsck.k9.legacyUiModules
+@@ -10,10 +9,8 @@ import net.thunderbird.app.common.core.appCommonCoreModule
+ import net.thunderbird.app.common.feature.appCommonFeatureModule
+ import net.thunderbird.app.common.startup.appCommonStartupModule
+ import net.thunderbird.core.common.appConfig.PlatformConfigProvider
+-import net.thunderbird.feature.mail.message.list.extension.toSortType
+ import org.koin.core.module.Module
+ import org.koin.dsl.module
+-import net.thunderbird.feature.mail.message.list.domain.DomainContract as MessageListDomainContract
+ 
+ val appCommonModule: Module = module {
+     includes(legacyCommonAppModules)
+@@ -28,10 +25,4 @@ val appCommonModule: Module = module {
+     )
+ 
+     single<PlatformConfigProvider> { AndroidPlatformConfigProvider() }
+-
+-    single<MessageListDomainContract.UseCase.GetDefaultSortType> {
+-        MessageListDomainContract.UseCase.GetDefaultSortType {
+-            K9.sortType.toSortType(isAscending = K9.isSortAscending(K9.sortType))
+-        }
+-    }
+ }
+diff --git a/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/MailMessageModule.kt b/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/MailMessageModule.kt
+index d25b1eb3d33..fd780466491 100644
+--- a/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/MailMessageModule.kt
++++ b/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/MailMessageModule.kt
+@@ -1,10 +1,16 @@
+ package net.thunderbird.app.common.feature.mail.message
+ 
++import com.fsck.k9.K9
++import net.thunderbird.app.common.feature.mail.message.list.LegacyUpdateSortCriteria
++import net.thunderbird.core.android.account.SortType
+ import net.thunderbird.feature.mail.message.export.DefaultMessageFileNameSuggester
+ import net.thunderbird.feature.mail.message.export.MessageExporter
+ import net.thunderbird.feature.mail.message.export.MessageFileNameSuggester
+ import net.thunderbird.feature.mail.message.export.eml.EmlMessageExporter
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.extension.toSortType
+ import org.koin.dsl.module
++import net.thunderbird.feature.mail.message.list.domain.DomainContract as MessageListDomainContract
+ 
+ internal val mailMessageModule = module {
+     single<MessageFileNameSuggester> { DefaultMessageFileNameSuggester() }
+@@ -14,4 +20,19 @@ internal val mailMessageModule = module {
+             fileManager = get(),
+         )
+     }
++
++    single<MessageListDomainContract.UseCase.GetDefaultSortCriteria> {
++        MessageListDomainContract.UseCase.GetDefaultSortCriteria {
++            val primary = K9.sortType.toSortType(isAscending = K9.isSortAscending(K9.sortType))
++            val secondary = K9.sortType
++                .takeUnless { it in setOf(SortType.SORT_DATE, SortType.SORT_ARRIVAL) }
++                ?.let(K9::isSortAscending)
++                ?.let(SortType.SORT_DATE::toSortType)
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++    }
++
++    single<MessageListDomainContract.UseCase.UpdateSortCriteria> {
++        LegacyUpdateSortCriteria(logger = get(), accountManager = get())
++    }
+ }
+diff --git a/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/list/LegacyUpdateSortCriteria.kt b/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/list/LegacyUpdateSortCriteria.kt
+new file mode 100644
+index 00000000000..b4967a7f0d7
+--- /dev/null
++++ b/app-common/src/main/kotlin/net/thunderbird/app/common/feature/mail/message/list/LegacyUpdateSortCriteria.kt
+@@ -0,0 +1,84 @@
++package net.thunderbird.app.common.feature.mail.message.list
++
++import com.fsck.k9.K9
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import net.thunderbird.core.android.account.LegacyAccountManager
++import net.thunderbird.core.logging.Logger
++import net.thunderbird.core.outcome.Outcome
++import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.domain.DomainContract.UseCase.UpdateSortCriteria
++import net.thunderbird.feature.mail.message.list.domain.UpdateSortCriteriaOutcome
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.extension.toDomainSortType
++
++private const val TAG = "LegacyUpdateSortCriteria"
++
++class LegacyUpdateSortCriteria(
++    private val logger: Logger,
++    private val accountManager: LegacyAccountManager,
++    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
++) : UpdateSortCriteria {
++    override suspend fun invoke(
++        accountId: AccountId?,
++        sortCriteria: SortCriteria,
++    ): Outcome<UpdateSortCriteriaOutcome.Success, UpdateSortCriteriaOutcome.Error> =
++        if (accountId == null) {
++            updateUnifiedAccountSortCriteria(sortCriteria)
++        } else {
++            updateAccountSortCriteria(accountId, sortCriteria)
++        }
++
++    private suspend fun updateAccountSortCriteria(
++        accountId: AccountId,
++        sortCriteria: SortCriteria,
++    ): Outcome<UpdateSortCriteriaOutcome.Success, UpdateSortCriteriaOutcome.Error> {
++        logger.verbose(TAG) {
++            "updateAccountSortCriteria() called with: accountId = $accountId, sortCriteria = $sortCriteria"
++        }
++        val (primary, secondary) = sortCriteria
++        val (primarySortType, primarySortAscending) = primary.toDomainSortType()
++        val secondaryCriteria = secondary?.toDomainSortType()
++        val account = withContext(ioDispatcher) { accountManager.getByIdSync(accountId) }
++        if (account == null) {
++            logger.error(TAG) { "updateAccountSortCriteria: Could not find any account with id $accountId" }
++            return Outcome.failure(UpdateSortCriteriaOutcome.Error.AccountNotFound(accountId))
++        }
++
++        val accountSortAscending = account.sortAscending.toMutableMap()
++        accountSortAscending[primarySortType] = primarySortAscending
++        logger.verbose(TAG) { "updateAccountSortCriteria: Setting primary sort criteria to $primarySortType" }
++        if (secondaryCriteria != null) {
++            val (secondarySortType, secondarySortAscending) = secondaryCriteria
++            logger.verbose(TAG) { "updateAccountSortCriteria: Setting secondary sort criteria to $secondarySortType" }
++            accountSortAscending[secondarySortType] = secondarySortAscending
++        }
++        val updatedAccount = account.copy(
++            sortType = primarySortType,
++            sortAscending = accountSortAscending,
++        )
++        withContext(ioDispatcher) {
++            logger.debug(TAG) { "updateAccountSortCriteria: saving account with id $accountId" }
++            accountManager.saveAccount(updatedAccount)
++        }
++        return Outcome.success(UpdateSortCriteriaOutcome.Success)
++    }
++
++    private suspend fun updateUnifiedAccountSortCriteria(
++        sortCriteria: SortCriteria,
++    ): Outcome<UpdateSortCriteriaOutcome.Success, UpdateSortCriteriaOutcome.Error> {
++        val (primary, secondary) = sortCriteria
++        val (sortType, sortAscending) = primary.toDomainSortType()
++        K9.sortType = sortType
++        K9.setSortAscending(sortType, sortAscending)
++        if (secondary != null) {
++            val (secondarySortType, secondarySortAscending) = secondary.toDomainSortType()
++            K9.setSortAscending(secondarySortType, secondarySortAscending)
++        }
++        withContext(ioDispatcher) {
++            K9.saveSettingsAsync()
++        }
++        return Outcome.success(UpdateSortCriteriaOutcome.Success)
++    }
++}
+diff --git a/core/ui/compose/designsystem/src/main/kotlin/net/thunderbird/core/ui/compose/designsystem/atom/ClickableSurface.kt b/core/ui/compose/designsystem/src/main/kotlin/net/thunderbird/core/ui/compose/designsystem/atom/ClickableSurface.kt
+new file mode 100644
+index 00000000000..c88c46910f2
+--- /dev/null
++++ b/core/ui/compose/designsystem/src/main/kotlin/net/thunderbird/core/ui/compose/designsystem/atom/ClickableSurface.kt
+@@ -0,0 +1,41 @@
++package net.thunderbird.core.ui.compose.designsystem.atom
++
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.RectangleShape
++import androidx.compose.ui.graphics.Shape
++import androidx.compose.ui.unit.Dp
++import app.k9mail.core.ui.compose.theme2.MainTheme
++import androidx.compose.material3.Surface as Material3Surface
++
++/**
++ * A UI atom for a Surface with a click listener.
++ *
++ * This is a convenience wrapper around [Material3Surface] that provides default values from [MainTheme].
++ *
++ * @param onClick The lambda to be executed when the surface is clicked.
++ * @param modifier The modifier to be applied to the surface.
++ * @param shape The shape of the surface.
++ * @param color The color of the surface.
++ * @param tonalElevation The tonal elevation of the surface.
++ * @param content The content to be displayed inside the surface.
++ */
++@Composable
++fun ClickableSurface(
++    onClick: () -> Unit,
++    modifier: Modifier = Modifier,
++    shape: Shape = RectangleShape,
++    color: Color = MainTheme.colors.surface,
++    tonalElevation: Dp = MainTheme.elevations.level0,
++    content: @Composable () -> Unit,
++) {
++    Material3Surface(
++        onClick = onClick,
++        modifier = modifier,
++        shape = shape,
++        content = content,
++        tonalElevation = tonalElevation,
++        color = color,
++    )
++}
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/DomainContract.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/DomainContract.kt
+index d150fe3bdeb..1dfcc595717 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/DomainContract.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/DomainContract.kt
+@@ -7,8 +7,8 @@ import net.thunderbird.core.outcome.Outcome
+ import net.thunderbird.feature.account.AccountId
+ import net.thunderbird.feature.mail.folder.api.FolderServerId
+ import net.thunderbird.feature.mail.folder.api.RemoteFolder
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
+ import net.thunderbird.feature.mail.message.list.preferences.MessageListPreferences
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+ 
+ interface DomainContract {
+     interface UseCase {
+@@ -38,12 +38,19 @@ interface DomainContract {
+             operator fun invoke(): Flow<MessageListPreferences>
+         }
+ 
+-        fun interface GetSortTypes {
+-            suspend operator fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortType>
++        fun interface GetSortCriteriaPerAccount {
++            suspend operator fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortCriteria>
+         }
+ 
+-        fun interface GetDefaultSortType {
+-            suspend operator fun invoke(): SortType
++        fun interface GetDefaultSortCriteria {
++            suspend operator fun invoke(): SortCriteria
++        }
++
++        fun interface UpdateSortCriteria {
++            suspend operator fun invoke(
++                accountId: AccountId?,
++                sortCriteria: SortCriteria,
++            ): Outcome<UpdateSortCriteriaOutcome.Success, UpdateSortCriteriaOutcome.Error>
+         }
+     }
+ }
+@@ -80,3 +87,10 @@ sealed interface CreateArchiveFolderOutcome {
+         }
+     }
+ }
++
++sealed interface UpdateSortCriteriaOutcome {
++    data object Success : UpdateSortCriteriaOutcome
++    sealed interface Error {
++        data class AccountNotFound(val accountId: AccountId) : Error
++    }
++}
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteria.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteria.kt
+new file mode 100644
+index 00000000000..f5016908d81
+--- /dev/null
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteria.kt
+@@ -0,0 +1,55 @@
++package net.thunderbird.feature.mail.message.list.domain.model
++
++import androidx.compose.runtime.Stable
++
++/**
++ * Represents the current sorting criteria for a list of messages.
++ *
++ * Whenever the [primary] is either:
++ * - [SortType.DateAsc]
++ * - [SortType.DateDesc]
++ * - [SortType.ArrivalAsc]
++ * - [SortType.ArrivalDesc]
++ * The [secondary] criteria must always be `null`. Otherwise, an [IllegalArgumentException] is thrown.
++ *
++ * Whenever the [primary] any other value present in the [SortType] enum, the secondary must be either:
++ * - [SortType.DateAsc]
++ * - [SortType.DateDesc]
++ * Otherwise, an [IllegalArgumentException] is thrown.
++ *
++ * @param primary The primary sorting criterion.
++ * @param secondary The secondary sorting criterion
++ */
++@Stable
++data class SortCriteria(
++    val primary: SortType,
++    val secondary: SortType? = null,
++) {
++    init {
++        // using require here would imply to either not have a proper error message or a wrong one.
++        @Suppress("UseRequire")
++        if (primary in SecondaryNotRequiredForSortTypes && secondary != null) {
++            throw IllegalArgumentException("Secondary sorting criterion must be null for $primary")
++        }
++        @Suppress("UseRequire")
++        if (primary !in SecondaryNotRequiredForSortTypes && secondary == null) {
++            throw IllegalArgumentException("Secondary sorting criterion is missing for $primary")
++        }
++        @Suppress("UseRequire")
++        if (primary !in SecondaryNotRequiredForSortTypes && secondary != null && secondary !in DateSortTypeOnly) {
++            throw IllegalArgumentException("Secondary sorting criterion $secondary is not supported for $primary")
++        }
++    }
++
++    val isSecondarySortRequired: Boolean = primary !in SecondaryNotRequiredForSortTypes
++
++    companion object {
++        val DateSortTypeOnly = setOf(SortType.DateAsc, SortType.DateDesc)
++
++        /**
++         * A set of [SortType] values for which a secondary sorting criterion is not required.
++         * When the primary sort type is one of these, the secondary sort type must be `null`.
++         */
++        val SecondaryNotRequiredForSortTypes = DateSortTypeOnly + setOf(SortType.ArrivalAsc, SortType.ArrivalDesc)
++    }
++}
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortType.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortType.kt
+new file mode 100644
+index 00000000000..0a5b3263664
+--- /dev/null
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortType.kt
+@@ -0,0 +1,26 @@
++package net.thunderbird.feature.mail.message.list.domain.model
++
++import androidx.annotation.StringRes
++import net.thunderbird.feature.mail.message.list.R
++
++/**
++ * Represents the different ways a list of messages can be sorted.
++ * Each enum constant defines a specific sorting criterion and its direction (ascending or descending).
++ */
++@Suppress("detekt.UnnecessaryAnnotationUseSiteTarget") // https://github.com/detekt/detekt/issues/8212
++enum class SortType(@param:StringRes val labelResId: Int) {
++    DateAsc(labelResId = R.string.sort_by_date_asc),
++    DateDesc(labelResId = R.string.sort_by_date_desc),
++    ArrivalAsc(labelResId = R.string.sort_by_arrival_asc),
++    ArrivalDesc(labelResId = R.string.sort_by_arrival_desc),
++    SubjectAsc(labelResId = R.string.sort_by_subject_asc),
++    SubjectDesc(labelResId = R.string.sort_by_subject_desc),
++    SenderAsc(labelResId = R.string.sort_by_sender_asc),
++    SenderDesc(labelResId = R.string.sort_by_sender_desc),
++    FlaggedAsc(labelResId = R.string.sort_by_flag_asc),
++    FlaggedDesc(labelResId = R.string.sort_by_flag_desc),
++    UnreadAsc(labelResId = R.string.sort_by_unread_asc),
++    UnreadDesc(labelResId = R.string.sort_by_unread_desc),
++    AttachmentAsc(labelResId = R.string.sort_by_attach_asc),
++    AttachmentDesc(labelResId = R.string.sort_by_attach_desc),
++}
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/extension/DomainSortTypeToUiSortType.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/extension/DomainSortTypeToUiSortType.kt
+index 2c2d52bd43d..3e5bb1927c7 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/extension/DomainSortTypeToUiSortType.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/extension/DomainSortTypeToUiSortType.kt
+@@ -1,7 +1,7 @@
+ package net.thunderbird.feature.mail.message.list.extension
+ 
+ import kotlin.to
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
+ import net.thunderbird.core.android.account.SortType as DomainSortType
+ 
+ /**
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/effect/MessageListEffect.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/effect/MessageListEffect.kt
+index b4ce249c14c..78808a80303 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/effect/MessageListEffect.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/effect/MessageListEffect.kt
+@@ -1,6 +1,7 @@
+ package net.thunderbird.feature.mail.message.list.ui.effect
+ 
+ import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+ 
+ /**
+  * Represents one-time side effects that can be triggered from the message list screen.
+@@ -8,6 +9,13 @@ import net.thunderbird.feature.account.AccountId
+  * or showing transient messages.
+  */
+ sealed interface MessageListEffect {
++    /**
++     * Effect to trigger a refresh of the message list. This can be used to manually
++     * reload the list of messages from the data source, for instance, after a pull-to-refresh
++     * gesture or a programmatic trigger.
++     */
++    data class RefreshMessageList(val currentState: MessageListState) : MessageListEffect
++
+     /**
+      * Effect to navigate back from the current screen.
+      */
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/event/MessageListEvent.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/event/MessageListEvent.kt
+index f9c5fdfee17..73fc30f1431 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/event/MessageListEvent.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/event/MessageListEvent.kt
+@@ -2,9 +2,9 @@ package net.thunderbird.feature.mail.message.list.ui.event
+ 
+ import net.thunderbird.core.common.action.SwipeActions
+ import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
+ import net.thunderbird.feature.mail.message.list.preferences.MessageListPreferences
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageItemUi
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+ 
+ /**
+  * Represents the events that can be triggered from the message list screen.
+@@ -37,12 +37,12 @@ sealed interface MessageListEvent {
+     data class UpdatePreferences(val preferences: MessageListPreferences) : SystemEvent
+ 
+     /**
+-     * A system event indicating that the sort types for various accounts have been loaded.
++     * A system event indicating that the sort criteria for various accounts have been loaded.
+      *
+-     * @param sortTypes A map where the key is the [AccountId] and the value is the corresponding [SortType].
+-     *                  A `null` key represents the global or default sort type.
++     * @param sortCriteriaPerAccount A map where the key is the [AccountId] and the value is the
++     *  corresponding [SortCriteria]. A `null` key represents the sort criteria for the Unified Inbox.
+      */
+-    data class SortTypesLoaded(val sortTypes: Map<AccountId?, SortType>) : SystemEvent
++    data class SortCriteriaLoaded(val sortCriteriaPerAccount: Map<AccountId?, SortCriteria>) : SystemEvent
+ 
+     /**
+      * Signals that all initial configurations, such as preferences, swipe actions, and sort types,
+@@ -91,7 +91,7 @@ sealed interface MessageListEvent {
+      *
+      * @param accountId The [AccountId] of the account for which the sort order is being changed. When `null`,
+      *  the sort type is for the Unified Inbox.
+-     * @param sortType The new [SortType] to apply to the message list.
++     * @param sortCriteria The new [SortCriteria] to apply.
+      */
+-    data class ChangeSortType(val accountId: AccountId?, val sortType: SortType) : UserEvent
++    data class ChangeSortCriteria(val accountId: AccountId?, val sortCriteria: SortCriteria) : UserEvent
+ }
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListMetadata.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListMetadata.kt
+index dc444a381fb..c856bfd8b03 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListMetadata.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListMetadata.kt
+@@ -1,8 +1,12 @@
+ package net.thunderbird.feature.mail.message.list.ui.state
+ 
+ import kotlinx.collections.immutable.ImmutableMap
++import kotlinx.collections.immutable.ImmutableSet
++import kotlinx.collections.immutable.toPersistentSet
+ import net.thunderbird.core.common.action.SwipeActions
+ import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
+ 
+ /**
+  * Represents metadata associated with the message list.
+@@ -12,14 +16,16 @@ import net.thunderbird.feature.account.AccountId
+  *
+  * @property folder The current folder being displayed. `null` if no folder is selected (e.g. Unified Inbox).
+  * @property swipeActions The swipe actions configured for the message list.
+- * @property selectedSortTypes The currently selected sorting order for the messages.
++ * @property sortCriteriaPerAccount The current message list sorting criteria.
+  * @property activeMessage The message that is currently being viewed in a split-screen or tablet layout.
+  * @property isActive `true` if the message list is the currently active screen; `false` otherwise.
+  */
+ data class MessageListMetadata(
+     val folder: Folder?,
+     val swipeActions: ImmutableMap<AccountId, SwipeActions>,
+-    val selectedSortTypes: ImmutableMap<AccountId?, SortType>,
++    val sortCriteriaPerAccount: ImmutableMap<AccountId?, SortCriteria>,
+     val activeMessage: MessageItemUi?,
+     val isActive: Boolean,
++    val availablePrimarySortTypes: ImmutableSet<SortType> = SortType.entries.toPersistentSet(),
++    val availableSecondarySortTypes: ImmutableSet<SortType> = SortCriteria.DateSortTypeOnly.toPersistentSet(),
+ )
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListState.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListState.kt
+index 2bd8b550f1e..2cb446db177 100644
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListState.kt
++++ b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/MessageListState.kt
+@@ -85,7 +85,7 @@ sealed interface MessageListState {
+         override val metadata: MessageListMetadata = MessageListMetadata(
+             folder = null,
+             swipeActions = persistentMapOf(),
+-            selectedSortTypes = persistentMapOf(),
++            sortCriteriaPerAccount = persistentMapOf(),
+             activeMessage = null,
+             isActive = false,
+         ),
+@@ -93,7 +93,9 @@ sealed interface MessageListState {
+         override val messages: ImmutableList<MessageItemUi> = persistentListOf(),
+     ) : MessageListState {
+         val isReady: Boolean
+-            get() = metadata.swipeActions.isNotEmpty() && preferences != null && metadata.selectedSortTypes.isNotEmpty()
++            get() = metadata.swipeActions.isNotEmpty() &&
++                preferences != null &&
++                metadata.sortCriteriaPerAccount.isNotEmpty()
+     }
+ 
+     /**
+diff --git a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/SortType.kt b/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/SortType.kt
+deleted file mode 100644
+index f33c98bfd8e..00000000000
+--- a/feature/mail/message/list/api/src/main/kotlin/net/thunderbird/feature/mail/message/list/ui/state/SortType.kt
++++ /dev/null
+@@ -1,22 +0,0 @@
+-package net.thunderbird.feature.mail.message.list.ui.state
+-
+-/**
+- * Represents the different ways a list of messages can be sorted.
+- * Each enum constant defines a specific sorting criterion and its direction (ascending or descending).
+- */
+-enum class SortType {
+-    DateAsc,
+-    DateDesc,
+-    ArrivalAsc,
+-    ArrivalDesc,
+-    SenderAsc,
+-    SenderDesc,
+-    UnreadAsc,
+-    UnreadDesc,
+-    FlaggedAsc,
+-    FlaggedDesc,
+-    AttachmentAsc,
+-    AttachmentDesc,
+-    SubjectAsc,
+-    SubjectDesc,
+-}
+diff --git a/feature/mail/message/list/api/src/main/res/values/strings.xml b/feature/mail/message/list/api/src/main/res/values/strings.xml
+new file mode 100644
+index 00000000000..8b41abc3445
+--- /dev/null
++++ b/feature/mail/message/list/api/src/main/res/values/strings.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="sort_by">Sort by…</string>
++    <string name="sort_by_date_asc">Date (oldest first)</string>
++    <string name="sort_by_date_desc">Date (newest first)</string>
++    <string name="sort_by_arrival_asc">Arrival (oldest first)</string>
++    <string name="sort_by_arrival_desc">Arrival (newest first)</string>
++    <string name="sort_by_subject_asc">Subject (A-Z)</string>
++    <string name="sort_by_subject_desc">Subject (Z-A)</string>
++    <string name="sort_by_sender_asc">Sender (A-Z)</string>
++    <string name="sort_by_sender_desc">Sender (Z-A)</string>
++    <string name="sort_by_flag_asc">Starred first</string>
++    <string name="sort_by_flag_desc">Unstarred first</string>
++    <string name="sort_by_unread_asc">Unread first</string>
++    <string name="sort_by_unread_desc">Read first</string>
++    <string name="sort_by_attach_asc">With attachments first</string>
++    <string name="sort_by_attach_desc">Without attachments first</string>
++</resources>
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/FeatureMessageListModule.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/FeatureMessageListModule.kt
+index be1f5144e53..37872160dd5 100644
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/FeatureMessageListModule.kt
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/FeatureMessageListModule.kt
+@@ -7,14 +7,15 @@ import net.thunderbird.feature.mail.message.list.internal.domain.usecase.BuildSw
+ import net.thunderbird.feature.mail.message.list.internal.domain.usecase.CreateArchiveFolder
+ import net.thunderbird.feature.mail.message.list.internal.domain.usecase.GetAccountFolders
+ import net.thunderbird.feature.mail.message.list.internal.domain.usecase.GetMessageListPreferences
+-import net.thunderbird.feature.mail.message.list.internal.domain.usecase.GetSortTypes
++import net.thunderbird.feature.mail.message.list.internal.domain.usecase.GetSortCriteriaPerAccount
+ import net.thunderbird.feature.mail.message.list.internal.domain.usecase.SetArchiveFolder
+ import net.thunderbird.feature.mail.message.list.internal.ui.MessageListViewModel
+ import net.thunderbird.feature.mail.message.list.internal.ui.dialog.SetupArchiveFolderDialogFragment
+ import net.thunderbird.feature.mail.message.list.internal.ui.dialog.SetupArchiveFolderDialogViewModel
+ import net.thunderbird.feature.mail.message.list.internal.ui.state.machine.MessageListStateMachine
++import net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect.ChangeSortCriteriaSideEffect
+ import net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect.LoadPreferencesSideEffect
+-import net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect.LoadSortTypeStateSideEffectHandler
++import net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect.LoadSortCriteriaStateSideEffectHandler
+ import net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect.LoadSwipeActionsStateSideEffectHandler
+ import net.thunderbird.feature.mail.message.list.ui.MessageListContract
+ import net.thunderbird.feature.mail.message.list.ui.MessageListStateSideEffectHandlerFactory
+@@ -64,10 +65,10 @@ val featureMessageListModule = module {
+             interactionPreferenceManager = get(),
+         )
+     }
+-    factory<DomainContract.UseCase.GetSortTypes> {
+-        GetSortTypes(
++    factory<DomainContract.UseCase.GetSortCriteriaPerAccount> {
++        GetSortCriteriaPerAccount(
+             accountManager = get(),
+-            getDefaultSortType = get(),
++            getDefaultSortCriteria = get(),
+         )
+     }
+     factoryListOf<MessageListStateSideEffectHandlerFactory>(
+@@ -84,10 +85,16 @@ val featureMessageListModule = module {
+             )
+         },
+         { parameters ->
+-            LoadSortTypeStateSideEffectHandler.Factory(
++            LoadSortCriteriaStateSideEffectHandler.Factory(
+                 accounts = parameters.get(),
+                 logger = get(),
+-                getSortTypes = get(),
++                getSortCriteriaPerAccount = get(),
++            )
++        },
++        {
++            ChangeSortCriteriaSideEffect.Factory(
++                logger = get(),
++                updateSortCriteria = get(),
+             )
+         },
+     )
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccount.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccount.kt
+new file mode 100644
+index 00000000000..bc69b118bd3
+--- /dev/null
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccount.kt
+@@ -0,0 +1,44 @@
++package net.thunderbird.feature.mail.message.list.internal.domain.usecase
++
++import kotlinx.coroutines.CoroutineDispatcher
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import net.thunderbird.core.android.account.LegacyAccount
++import net.thunderbird.core.android.account.LegacyAccountManager
++import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.mail.message.list.domain.DomainContract
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
++import net.thunderbird.feature.mail.message.list.extension.toSortType
++import net.thunderbird.core.android.account.SortType as LegacySortType
++
++class GetSortCriteriaPerAccount(
++    private val accountManager: LegacyAccountManager,
++    private val getDefaultSortCriteria: DomainContract.UseCase.GetDefaultSortCriteria,
++    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
++) : DomainContract.UseCase.GetSortCriteriaPerAccount {
++
++    private val LegacyAccount.primarySortType: SortType
++        get() = sortType.toSortType(isAscending = sortAscending[sortType] ?: false)
++
++    private val LegacyAccount.secondarySortType: SortType?
++        get() = sortAscending[LegacySortType.SORT_DATE]
++            ?.takeIf { primarySortType !in SortCriteria.SecondaryNotRequiredForSortTypes }
++            ?.let(LegacySortType.SORT_DATE::toSortType)
++
++    override suspend operator fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortCriteria> {
++        val accounts = withContext(ioDispatcher) { accountManager.getAccounts() }
++        val sortCriteria = buildMap {
++            put(null, getDefaultSortCriteria())
++            putAll(
++                accounts.associate { account ->
++                    account.id to SortCriteria(
++                        primary = account.primarySortType,
++                        secondary = account.secondarySortType,
++                    )
++                },
++            )
++        }
++        return sortCriteria
++    }
++}
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypes.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypes.kt
+deleted file mode 100644
+index 88df6d6e40f..00000000000
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypes.kt
++++ /dev/null
+@@ -1,32 +0,0 @@
+-package net.thunderbird.feature.mail.message.list.internal.domain.usecase
+-
+-import kotlinx.coroutines.CoroutineDispatcher
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.withContext
+-import net.thunderbird.core.android.account.LegacyAccountManager
+-import net.thunderbird.feature.account.AccountId
+-import net.thunderbird.feature.mail.message.list.domain.DomainContract
+-import net.thunderbird.feature.mail.message.list.extension.toSortType
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+-
+-class GetSortTypes(
+-    private val accountManager: LegacyAccountManager,
+-    private val getDefaultSortType: DomainContract.UseCase.GetDefaultSortType,
+-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+-) : DomainContract.UseCase.GetSortTypes {
+-    override suspend operator fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortType> {
+-        val accounts = withContext(ioDispatcher) {
+-            accountManager.getAccounts()
+-        }
+-        val sortTypes = buildMap {
+-            put(null, getDefaultSortType())
+-            putAll(
+-                accounts
+-                    .associate {
+-                        it.id to it.sortType.toSortType(isAscending = it.sortAscending[it.sortType] ?: false)
+-                    },
+-            )
+-        }
+-        return sortTypes
+-    }
+-}
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/MessageListViewModel.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/MessageListViewModel.kt
+index 6bc77dad36e..327bc1c0cd6 100644
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/MessageListViewModel.kt
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/MessageListViewModel.kt
+@@ -8,6 +8,7 @@ import net.thunderbird.core.logging.Logger
+ import net.thunderbird.feature.mail.message.list.internal.ui.state.machine.MessageListStateMachine
+ import net.thunderbird.feature.mail.message.list.ui.MessageListContract
+ import net.thunderbird.feature.mail.message.list.ui.MessageListStateSideEffectHandlerFactory
++import net.thunderbird.feature.mail.message.list.ui.effect.MessageListEffect
+ import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+ 
+@@ -20,11 +21,27 @@ class MessageListViewModel(
+ ) : MessageListContract.ViewModel(logger, stateSideEffectHandlersFactories) {
+     override val stateMachine: StateMachine<MessageListState, MessageListEvent> = messageListStateMachineFactory
+         .create(viewModelScope, ::event)
++    private var previousState: MessageListState? = null
+ 
+     init {
+         logger.verbose(TAG) { "init() called" }
+         state
+-            .onEach { state -> logger.verbose(TAG) { "state.onEach called with: state = $state" } }
++            .onEach { state ->
++                logger.verbose(TAG) { "state.onEach called with: state = $state" }
++                val previousState = previousState
++                if (previousState != null &&
++                    previousState.metadata.sortCriteriaPerAccount != state.metadata.sortCriteriaPerAccount
++                ) {
++                    // TODO(#10251): Required as the current implementation of sortType and sortAscending
++                    //  returns null before we load the sort type. That should be removed when
++                    //  the message list item's load is switched to the new state.
++                    emitEffect(MessageListEffect.RefreshMessageList(state))
++                }
++
++                if (previousState != state) {
++                    this.previousState = state
++                }
++            }
+             .launchIn(viewModelScope)
+     }
+ }
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupGlobalState.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupGlobalState.kt
+index d14de424d72..a366e48f736 100644
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupGlobalState.kt
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupGlobalState.kt
+@@ -13,16 +13,15 @@ import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+  * such as updating user preferences. By defining these transitions on the parent
+  * [MessageListState], we avoid duplicating the logic in every single sub-state.
+  */
+-@Suppress("CyclomaticComplexMethod")
+ internal fun StateMachineBuilder<MessageListState, MessageListEvent>.globalState() {
+     state<MessageListState> {
+         transition<MessageListEvent.UpdatePreferences> { state, event ->
+             state.withPreferences { event.preferences }
+         }
+ 
+-        transition<MessageListEvent.ChangeSortType> { state, (accountId, sortType) ->
+-            val newSelectedSortTypes = state.metadata.selectedSortTypes + (accountId to sortType)
+-            state.withMetadata { copy(selectedSortTypes = newSelectedSortTypes.toPersistentMap()) }
++        transition<MessageListEvent.ChangeSortCriteria> { state, (accountId, sortCriteria) ->
++            val newSortCriteriaPerAccount = state.metadata.sortCriteriaPerAccount + (accountId to sortCriteria)
++            state.withMetadata { copy(sortCriteriaPerAccount = newSortCriteriaPerAccount.toPersistentMap()) }
+         }
+ 
+         transition<MessageListEvent.SwipeActionsLoaded> { state, (swipeActions) ->
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupWarmingUpInitialState.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupWarmingUpInitialState.kt
+index 8d2dedffbf1..4d2a20b7d43 100644
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupWarmingUpInitialState.kt
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/SetupWarmingUpInitialState.kt
+@@ -32,8 +32,8 @@ internal fun StateMachineBuilder<MessageListState, MessageListEvent>.warmingUpIn
+         transition<MessageListEvent.UpdatePreferences> { state, event ->
+             state.copy(preferences = event.preferences)
+         }
+-        transition<MessageListEvent.SortTypesLoaded> { state, event ->
+-            state.withMetadata { copy(selectedSortTypes = event.sortTypes.toImmutableMap()) }
++        transition<MessageListEvent.SortCriteriaLoaded> { state, event ->
++            state.withMetadata { copy(sortCriteriaPerAccount = event.sortCriteriaPerAccount.toImmutableMap()) }
+         }
+         transition<MessageListEvent.AllConfigsReady>(
+             guard = { state, _ -> state.isReady },
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffect.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffect.kt
+new file mode 100644
+index 00000000000..e7060e7baa9
+--- /dev/null
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffect.kt
+@@ -0,0 +1,51 @@
++package net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect
++
++import kotlinx.coroutines.CoroutineScope
++import net.thunderbird.core.common.state.sideeffect.StateSideEffectHandler
++import net.thunderbird.core.logging.Logger
++import net.thunderbird.feature.mail.message.list.domain.DomainContract
++import net.thunderbird.feature.mail.message.list.ui.MessageListStateSideEffectHandlerFactory
++import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
++
++private const val TAG = "ChangeSortCriteriaSideEffect"
++
++class ChangeSortCriteriaSideEffect(
++    dispatch: suspend (MessageListEvent) -> Unit,
++    private val logger: Logger,
++    private val updateSortCriteria: DomainContract.UseCase.UpdateSortCriteria,
++) : StateSideEffectHandler<MessageListState, MessageListEvent>(logger, dispatch) {
++    override fun accept(
++        event: MessageListEvent,
++        newState: MessageListState,
++    ): Boolean = event is MessageListEvent.ChangeSortCriteria
++
++    override suspend fun handle(oldState: MessageListState, newState: MessageListState) {
++        logger.verbose(TAG) {
++            "ChangeSortCriteriaSideEffect.handle() called with: oldState = $oldState, newState = $newState"
++        }
++        val folder = oldState.metadata.folder ?: newState.metadata.folder
++        val currentAccountId = folder?.account?.id
++        val oldSortCriteria = oldState.metadata.sortCriteriaPerAccount[currentAccountId]
++        val newSortCriteria = requireNotNull(newState.metadata.sortCriteriaPerAccount[currentAccountId]) {
++            "The new sort criteria for account $currentAccountId must not be null"
++        }
++        if (oldSortCriteria != newSortCriteria) {
++            updateSortCriteria(currentAccountId, newSortCriteria)
++        }
++    }
++
++    class Factory(
++        private val logger: Logger,
++        private val updateSortCriteria: DomainContract.UseCase.UpdateSortCriteria,
++    ) : MessageListStateSideEffectHandlerFactory {
++        override fun create(
++            scope: CoroutineScope,
++            dispatch: suspend (MessageListEvent) -> Unit,
++        ): StateSideEffectHandler<MessageListState, MessageListEvent> = ChangeSortCriteriaSideEffect(
++            dispatch = dispatch,
++            logger = logger,
++            updateSortCriteria = updateSortCriteria,
++        )
++    }
++}
+diff --git a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandler.kt b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortCriteriaStateSideEffectHandler.kt
+similarity index 70%
+rename from feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandler.kt
+rename to feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortCriteriaStateSideEffectHandler.kt
+index a24910b01b0..f90f1eefe56 100644
+--- a/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandler.kt
++++ b/feature/mail/message/list/internal/src/main/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortCriteriaStateSideEffectHandler.kt
+@@ -9,37 +9,37 @@ import net.thunderbird.feature.mail.message.list.ui.MessageListStateSideEffectHa
+ import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+ 
+-private const val TAG = "LoadSortTypeSideEffectHandler"
++private const val TAG = "LoadSortCriteriaStateSideEffectHandler"
+ 
+-class LoadSortTypeStateSideEffectHandler(
++class LoadSortCriteriaStateSideEffectHandler(
+     private val accounts: Set<AccountId>,
+     dispatch: suspend (MessageListEvent) -> Unit,
+     private val logger: Logger,
+-    private val getSortTypes: DomainContract.UseCase.GetSortTypes,
++    private val getSortCriteriaPerAccount: DomainContract.UseCase.GetSortCriteriaPerAccount,
+ ) : StateSideEffectHandler<MessageListState, MessageListEvent>(logger, dispatch) {
+     override fun accept(event: MessageListEvent, newState: MessageListState): Boolean =
+         event == MessageListEvent.LoadConfigurations
+ 
+     override suspend fun handle(oldState: MessageListState, newState: MessageListState) {
+         logger.verbose(TAG) { "$TAG.handle() called with: oldState = $oldState, newState = $newState" }
+-        val sortTypes = getSortTypes(accountIds = accounts)
+-        logger.verbose(TAG) { "saved sortTypes = $sortTypes" }
+-        dispatch(MessageListEvent.SortTypesLoaded(sortTypes))
++        val sortCriteriaPerAccount = getSortCriteriaPerAccount(accountIds = accounts)
++        logger.verbose(TAG) { "saved sort criteria = $sortCriteriaPerAccount" }
++        dispatch(MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+     }
+ 
+     class Factory(
+         private val accounts: Set<AccountId>,
+         private val logger: Logger,
+-        private val getSortTypes: DomainContract.UseCase.GetSortTypes,
++        private val getSortCriteriaPerAccount: DomainContract.UseCase.GetSortCriteriaPerAccount,
+     ) : MessageListStateSideEffectHandlerFactory {
+         override fun create(
+             scope: CoroutineScope,
+             dispatch: suspend (MessageListEvent) -> Unit,
+-        ): StateSideEffectHandler<MessageListState, MessageListEvent> = LoadSortTypeStateSideEffectHandler(
++        ): StateSideEffectHandler<MessageListState, MessageListEvent> = LoadSortCriteriaStateSideEffectHandler(
+             accounts = accounts,
+             dispatch = dispatch,
+             logger = logger,
+-            getSortTypes = getSortTypes,
++            getSortCriteriaPerAccount = getSortCriteriaPerAccount,
+         )
+     }
+ }
+diff --git a/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/BaseMessageListFragment.kt b/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/BaseMessageListFragment.kt
+index 7c886bdaf31..e8aedc1336e 100644
+--- a/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/BaseMessageListFragment.kt
++++ b/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/BaseMessageListFragment.kt
+@@ -723,20 +723,30 @@ abstract class BaseMessageListFragment :
+         startActivity(intent)
+     }
+ 
+-    private fun initializeSortSettings() {
++    protected open fun initializeSortSettings() {
+         if (isSingleAccountMode) {
+             val account = checkNotNull(this.account)
+-            sortType = account.sortType
+-            sortAscending = account.sortAscending[sortType] ?: sortType.isDefaultAscending
+-            sortDateAscending = account.sortAscending[SortType.SORT_DATE] ?: SortType.SORT_DATE.isDefaultAscending
++            updateCurrentSortCriteria(
++                sortType = account.sortType,
++                sortAscending = account.sortAscending[sortType] ?: sortType.isDefaultAscending,
++                sortDateAscending = account.sortAscending[SortType.SORT_DATE] ?: SortType.SORT_DATE.isDefaultAscending,
++            )
+         } else {
+-            sortType = K9.sortType
+-            sortAscending = K9.isSortAscending(sortType)
+-            sortDateAscending = K9.isSortAscending(SortType.SORT_DATE)
++            updateCurrentSortCriteria(
++                sortType = K9.sortType,
++                sortAscending = K9.isSortAscending(sortType),
++                sortDateAscending = K9.isSortAscending(SortType.SORT_DATE),
++            )
+         }
+     }
+ 
+-    private fun loadMessageList(forceUpdate: Boolean = false) {
++    protected fun updateCurrentSortCriteria(sortType: SortType, sortAscending: Boolean, sortDateAscending: Boolean) {
++        this.sortType = sortType
++        this.sortAscending = sortAscending
++        this.sortDateAscending = sortDateAscending
++    }
++
++    protected fun loadMessageList(forceUpdate: Boolean = false) {
+         val config = MessageListConfig(
+             localSearch,
+             showingThreadedList,
+@@ -1198,7 +1208,7 @@ abstract class BaseMessageListFragment :
+ 
+     private fun prepareMenu(menu: Menu) {
+         menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton
+-        menu.findItem(R.id.set_sort).isVisible = true
++        prepareSortMenu(menu)
+         menu.findItem(R.id.select_all).isVisible = true
+         menu.findItem(R.id.mark_all_as_read).isVisible = isMarkAllAsReadSupported
+         menu.findItem(R.id.empty_spam).isVisible = isShowingSpamFolder
+@@ -1216,6 +1226,11 @@ abstract class BaseMessageListFragment :
+         menu.findItem(R.id.search_everywhere).isVisible = isManualSearch && !localSearch.searchAllAccounts()
+     }
+ 
++    protected open fun prepareSortMenu(menu: Menu) {
++        menu.findItem(R.id.set_sort).isVisible = true
++        menu.removeItem(R.id.select_sort_criteria)
++    }
++
+     private fun prepareDebugMenu(menu: Menu) {
+         val isOAuthAccount = account?.incomingServerSettings?.authenticationType == AuthType.XOAUTH2
+         val isDebug = BuildConfig.DEBUG
+diff --git a/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/MessageListFragment.kt b/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/MessageListFragment.kt
+index 3e56c15b867..833f1d455fa 100644
+--- a/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/MessageListFragment.kt
++++ b/legacy/ui/legacy/src/main/java/com/fsck/k9/ui/messagelist/MessageListFragment.kt
+@@ -1,12 +1,61 @@
+ package com.fsck.k9.ui.messagelist
+ 
+ import android.annotation.SuppressLint
++import android.content.res.ColorStateList
+ import android.os.Bundle
++import android.view.Menu
+ import android.view.View
++import android.view.ViewGroup
++import android.widget.FrameLayout
++import android.widget.PopupWindow
++import androidx.appcompat.content.res.AppCompatResources
++import androidx.compose.animation.AnimatedVisibility
++import androidx.compose.animation.Crossfade
++import androidx.compose.animation.expandVertically
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.shrinkVertically
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.IntrinsicSize
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.ViewCompositionStrategy
++import androidx.compose.ui.platform.compositionContext
++import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
+ import androidx.core.os.bundleOf
+ import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleOwner
+ import androidx.lifecycle.lifecycleScope
+ import androidx.lifecycle.repeatOnLifecycle
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import androidx.savedstate.SavedStateRegistryOwner
++import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import app.k9mail.core.ui.compose.common.mvi.observeWithoutEffect
++import app.k9mail.core.ui.compose.designsystem.atom.DividerHorizontal
++import app.k9mail.core.ui.compose.designsystem.atom.Surface
++import app.k9mail.core.ui.compose.designsystem.atom.text.TextBodyLarge
++import app.k9mail.core.ui.compose.designsystem.atom.text.TextLabelMedium
++import app.k9mail.core.ui.compose.theme2.MainTheme
++import com.fsck.k9.ui.R
++import com.google.android.material.button.MaterialButton
++import com.google.android.material.color.MaterialColors
++import kotlinx.collections.immutable.ImmutableSet
++import kotlinx.collections.immutable.persistentSetOf
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+@@ -15,14 +64,26 @@ import kotlinx.coroutines.flow.mapNotNull
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.launch
+ import net.thunderbird.core.common.action.SwipeActions
++import net.thunderbird.core.ui.compose.designsystem.atom.ClickableSurface
++import net.thunderbird.core.ui.compose.designsystem.atom.icon.Icon
++import net.thunderbird.core.ui.compose.designsystem.atom.icon.Icons
++import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
+ import net.thunderbird.feature.account.AccountId
+ import net.thunderbird.feature.account.AccountIdFactory
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
++import net.thunderbird.feature.mail.message.list.extension.toDomainSortType
+ import net.thunderbird.feature.mail.message.list.preferences.MessageListPreferences
+ import net.thunderbird.feature.mail.message.list.ui.MessageListContract
++import net.thunderbird.feature.mail.message.list.ui.effect.MessageListEffect
++import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListMetadata
+ import net.thunderbird.feature.search.legacy.LocalMessageSearch
+ import net.thunderbird.feature.search.legacy.serialization.LocalMessageSearchSerializer
+ import org.koin.android.ext.android.inject
+ import org.koin.core.parameter.parameterSetOf
++import app.k9mail.core.ui.legacy.designsystem.R as DesignSystemR
++import com.google.android.material.R as MaterialR
+ 
+ private const val TAG = "MessageListFragment"
+ 
+@@ -37,6 +98,12 @@ class MessageListFragment : BaseMessageListFragment() {
+         parameterSetOf(accountUuids.map { AccountIdFactory.of(it) }.toSet())
+     }
+ 
++    private val featureThemeProvider: FeatureThemeProvider by inject()
++
++    internal val MessageListMetadata.currentSortCriteria: SortCriteria
++        get() =
++            sortCriteriaPerAccount.getValue(folder?.account?.id)
++
+     override val swipeActions: StateFlow<Map<AccountId, SwipeActions>> by lazy {
+         viewModel
+             .state
+@@ -51,6 +118,24 @@ class MessageListFragment : BaseMessageListFragment() {
+             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.CREATED) {
+                 viewModel.effect.collect { effect ->
+                     when (effect) {
++                        // TODO(#10251): Required as the current implementation of sortType and sortAscending
++                        //  returns null before we load the sort type. That should be removed when
++                        //  the message list item's load is switched to the new state.
++                        is MessageListEffect.RefreshMessageList -> {
++                            val (primarySortType, secondarySortType) = effect.currentState.metadata.currentSortCriteria
++                            val (sortType, sortAscending) = primarySortType.toDomainSortType()
++                            updateCurrentSortCriteria(
++                                sortType = sortType,
++                                sortAscending = sortAscending,
++                                sortDateAscending = when (primarySortType) {
++                                    SortType.DateAsc -> true
++                                    SortType.DateDesc -> false
++                                    else -> secondarySortType == SortType.DateAsc
++                                },
++                            )
++                            loadMessageList()
++                        }
++
+                         else -> Unit
+                     }
+                 }
+@@ -62,6 +147,120 @@ class MessageListFragment : BaseMessageListFragment() {
+         .state
+         .mapNotNull { state -> state.preferences?.toMessageListAppearance() }
+ 
++    override fun prepareSortMenu(menu: Menu) {
++        menu.removeItem(R.id.set_sort)
++        menu.findItem(R.id.select_sort_criteria).apply {
++            isVisible = true
++            actionView = MaterialButton(
++                requireContext(),
++                null,
++                MaterialR.attr.materialIconButtonStyle,
++            ).apply {
++                val color = MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
++                iconTint = ColorStateList.valueOf(color)
++                icon = AppCompatResources.getDrawable(context, DesignSystemR.drawable.ic_sort)
++                setOnClickListener {
++                    showComposeDropdown(
++                        anchor = it,
++                        lifecycleOwner = viewLifecycleOwner,
++                        stateOwner = this@MessageListFragment,
++                    )
++                }
++            }
++        }
++    }
++
++    override fun initializeSortSettings() {
++        // The sort type settings is now loaded by the GetSortCriteriaPerAccount.
++        // Therefore, we override this method with an empty implementation, removing the
++        // legacy implementation.
++    }
++
++    private fun showComposeDropdown(anchor: View, lifecycleOwner: LifecycleOwner, stateOwner: SavedStateRegistryOwner) {
++        val context = anchor.context
++        val composeView = ComposeView(context).apply {
++            setViewTreeLifecycleOwner(lifecycleOwner)
++            setViewTreeSavedStateRegistryOwner(stateOwner)
++            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
++            setContent {
++                featureThemeProvider.WithTheme {
++                    SortCriteriaMenuList()
++                }
++            }
++        }
++        val parent = FrameLayout(context).apply {
++            id = android.R.id.content
++            compositionContext = createLifecycleAwareWindowRecomposer(lifecycle = lifecycle)
++            layoutParams = ViewGroup.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT,
++            )
++            addView(composeView)
++        }
++        val popup = PopupWindow(
++            parent,
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++            ViewGroup.LayoutParams.WRAP_CONTENT,
++            true,
++        )
++        popup.showAsDropDown(anchor)
++    }
++
++    /**
++     * Ideally, this should be landed on :feature:mail:message:list:impl, but until we don't complete
++     * a full rewrite of the Message List on compose, it wouldn't bring much benefits.
++     *
++     * For now, leaving this here.
++     */
++    @Composable
++    private fun SortCriteriaMenuList() {
++        val (state, dispatch) = viewModel.observeWithoutEffect()
++        val metadata = state.value.metadata
++        val primarySortTypes = metadata.availablePrimarySortTypes
++        val secondarySortTypes = metadata.availableSecondarySortTypes
++        val currentSortCriteria = remember(metadata) {
++            val folder = metadata.folder
++            val accountId = folder?.account?.id
++            metadata.sortCriteriaPerAccount.getValue(accountId)
++        }
++
++        Surface(
++            modifier = Modifier.padding(MainTheme.spacings.default),
++            color = MainTheme.colors.surfaceContainer,
++            tonalElevation = MainTheme.elevations.level2,
++            shape = MainTheme.shapes.medium,
++        ) {
++            SortTypeList(
++                currentSortCriteria = currentSortCriteria,
++                primarySortTypes = primarySortTypes,
++                secondarySortTypes = secondarySortTypes,
++                isSelected = { sortType -> currentSortCriteria.primary == sortType },
++                onSortTypeClick = { sortType ->
++                    dispatch(
++                        MessageListEvent.ChangeSortCriteria(
++                            accountId = null,
++                            sortCriteria = currentSortCriteria.copy(
++                                primary = sortType,
++                                secondary = when {
++                                    sortType in SortCriteria.SecondaryNotRequiredForSortTypes -> null
++                                    else -> SortType.DateDesc
++                                },
++                            ),
++                        ),
++                    )
++                },
++                onSecondarySortTypeClick = { sortType ->
++                    dispatch(
++                        MessageListEvent.ChangeSortCriteria(
++                            accountId = null,
++                            sortCriteria = currentSortCriteria.copy(secondary = sortType),
++                        ),
++                    )
++                },
++            )
++        }
++    }
++
+     private fun MessageListPreferences.toMessageListAppearance(): MessageListAppearance = MessageListAppearance(
+         previewLines = excerptLines,
+         stars = showFavouriteButton,
+@@ -92,3 +291,122 @@ class MessageListFragment : BaseMessageListFragment() {
+         }
+     }
+ }
++
++@Composable
++private fun SecondarySortOptions(
++    visible: Boolean,
++    secondarySortTypes: ImmutableSet<SortType>,
++    isSelected: (SortType) -> Boolean,
++    onSortTypeClick: (SortType) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    if (visible) {
++        Column(modifier = modifier) {
++            SortTypeDivider(
++                label = stringResource(R.string.sort_by_then_by),
++                modifier = Modifier.padding(start = MainTheme.spacings.default),
++            )
++            Column {
++                secondarySortTypes.forEach { sortType ->
++                    SortTypeMenuItem(
++                        sortType = sortType,
++                        selected = isSelected(sortType),
++                        onClick = { onSortTypeClick(sortType) },
++                        contentPadding = PaddingValues(
++                            top = MainTheme.spacings.default,
++                            bottom = MainTheme.spacings.default,
++                            start = MainTheme.spacings.triple,
++                            end = MainTheme.spacings.double,
++                        ),
++                    )
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun SortTypeList(
++    currentSortCriteria: SortCriteria,
++    primarySortTypes: ImmutableSet<SortType>,
++    isSelected: (SortType) -> Boolean,
++    onSortTypeClick: (SortType) -> Unit,
++    modifier: Modifier = Modifier,
++    secondarySortTypes: ImmutableSet<SortType> = persistentSetOf(),
++    onSecondarySortTypeClick: (SortType) -> Unit = {},
++) {
++    Column(
++        modifier = modifier
++            .width(IntrinsicSize.Min)
++            .widthIn(min = 200.dp)
++            .verticalScroll(state = rememberScrollState()),
++    ) {
++        SortTypeDivider(label = stringResource(R.string.sort_by))
++        primarySortTypes.forEach { sortType ->
++            SortTypeMenuItem(
++                sortType = sortType,
++                selected = isSelected(sortType),
++                onClick = { onSortTypeClick(sortType) },
++            )
++            val visible = currentSortCriteria.isSecondarySortRequired && isSelected(sortType)
++            AnimatedVisibility(
++                visible = visible,
++                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
++                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
++            ) {
++                SecondarySortOptions(
++                    visible = visible,
++                    secondarySortTypes = secondarySortTypes,
++                    isSelected = { sortType -> currentSortCriteria.secondary == sortType },
++                    onSortTypeClick = onSecondarySortTypeClick,
++                )
++            }
++        }
++    }
++}
++
++@Composable
++fun SortTypeDivider(label: String, modifier: Modifier = Modifier) {
++    Row(
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(MainTheme.spacings.half),
++        modifier = modifier.padding(horizontal = MainTheme.spacings.default),
++    ) {
++        TextLabelMedium(label)
++        DividerHorizontal()
++    }
++}
++
++@Composable
++private fun SortTypeMenuItem(
++    sortType: SortType,
++    selected: Boolean,
++    onClick: () -> Unit,
++    modifier: Modifier = Modifier,
++    contentPadding: PaddingValues = PaddingValues(
++        vertical = MainTheme.spacings.default,
++        horizontal = MainTheme.spacings.double,
++    ),
++) {
++    ClickableSurface(
++        onClick = onClick,
++        color = MainTheme.colors.surfaceContainer,
++        modifier = modifier.fillMaxWidth(),
++    ) {
++        Row(
++            horizontalArrangement = Arrangement.spacedBy(MainTheme.spacings.half),
++            verticalAlignment = Alignment.CenterVertically,
++            modifier = Modifier.padding(contentPadding),
++        ) {
++            TextBodyLarge(
++                text = stringResource(sortType.labelResId),
++                modifier = Modifier.weight(1f),
++            )
++            Crossfade(targetState = selected, modifier = Modifier.size(16.dp)) { selected ->
++                if (selected) {
++                    Icon(imageVector = Icons.Outlined.CheckCircle)
++                }
++            }
++        }
++    }
++}
+diff --git a/legacy/ui/legacy/src/main/res/menu/message_list_option_menu.xml b/legacy/ui/legacy/src/main/res/menu/message_list_option_menu.xml
+index 5def058bef4..054e716909c 100644
+--- a/legacy/ui/legacy/src/main/res/menu/message_list_option_menu.xml
++++ b/legacy/ui/legacy/src/main/res/menu/message_list_option_menu.xml
+@@ -57,6 +57,12 @@
+                 />
+         </menu>
+     </item>
++    <item
++        android:id="@+id/select_sort_criteria"
++        android:icon="@drawable/btn_clock_material"
++        android:title="@string/sort_by"
++        app:showAsAction="ifRoom"
++        />
+ 
+     <item
+         android:id="@+id/compose"
+diff --git a/legacy/ui/legacy/src/main/res/values/strings.xml b/legacy/ui/legacy/src/main/res/values/strings.xml
+index 8599195c1c1..cb4f756e2de 100644
+--- a/legacy/ui/legacy/src/main/res/values/strings.xml
++++ b/legacy/ui/legacy/src/main/res/values/strings.xml
+@@ -610,6 +610,7 @@
+     <string name="sort_unattached_first">Messages without attachments first</string>
+ 
+     <string name="sort_by">Sort by…</string>
++    <string name="sort_by_then_by">Then by…</string>
+     <string name="sort_by_date">Date</string>
+     <string name="sort_by_arrival">Arrival</string>
+     <string name="sort_by_subject">Subject</string>

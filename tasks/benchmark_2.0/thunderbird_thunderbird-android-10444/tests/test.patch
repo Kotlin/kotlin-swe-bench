@@ -1,0 +1,661 @@
+diff --git a/feature/mail/message/list/api/src/test/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteriaTest.kt b/feature/mail/message/list/api/src/test/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteriaTest.kt
+new file mode 100644
+index 00000000000..3ca82577023
+--- /dev/null
++++ b/feature/mail/message/list/api/src/test/kotlin/net/thunderbird/feature/mail/message/list/domain/model/SortCriteriaTest.kt
+@@ -0,0 +1,172 @@
++package net.thunderbird.feature.mail.message.list.domain.model
++
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertNull
++import org.junit.Test
++
++@Suppress("MaxLineLength")
++class SortCriteriaTest {
++
++    // region [Valid constructions]
++    @Test
++    fun `GIVEN primary sort is DateAsc WHEN creating SortCriteria THEN it is created without secondary`() {
++        // Arrange
++        val primary = SortType.DateAsc
++
++        // Act
++        val criteria = SortCriteria(primary = primary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertNull(criteria.secondary)
++    }
++
++    @Test
++    fun `GIVEN primary sort is DateDesc WHEN creating SortCriteria THEN it is created without secondary`() {
++        // Arrange
++        val primary = SortType.DateDesc
++
++        // Act
++        val criteria = SortCriteria(primary = primary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertNull(criteria.secondary)
++    }
++
++    @Test
++    fun `GIVEN primary sort is ArrivalAsc WHEN creating SortCriteria THEN it is created without secondary`() {
++        // Arrange
++        val primary = SortType.ArrivalAsc
++
++        // Act
++        val criteria = SortCriteria(primary = primary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertNull(criteria.secondary)
++    }
++
++    @Test
++    fun `GIVEN primary sort is ArrivalDesc WHEN creating SortCriteria THEN it is created without secondary`() {
++        // Arrange
++        val primary = SortType.ArrivalDesc
++
++        // Act
++        val criteria = SortCriteria(primary = primary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertNull(criteria.secondary)
++    }
++
++    @Test
++    fun `GIVEN primary sort requires secondary WHEN creating with DateAsc secondary THEN it is created`() {
++        // Arrange
++        val primary = SortType.UnreadAsc
++        val secondary = SortType.DateAsc
++
++        // Act
++        val criteria = SortCriteria(primary = primary, secondary = secondary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertEquals(secondary, criteria.secondary)
++    }
++
++    @Test
++    fun `GIVEN primary sort requires secondary WHEN creating with DateDesc secondary THEN it is created`() {
++        // Arrange
++        val primary = SortType.UnreadAsc
++        val secondary = SortType.DateDesc
++
++        // Act
++        val criteria = SortCriteria(primary = primary, secondary = secondary)
++
++        // Assert
++        assertEquals(primary, criteria.primary)
++        assertEquals(secondary, criteria.secondary)
++    }
++
++    // endregion [Valid constructions]
++
++    // region [Invalid constructions]
++    @Test
++    fun `GIVEN primary is DateAsc WHEN creating with secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.DateAsc
++        val secondary = SortType.DateDesc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++        assertEquals("Secondary sorting criterion must be null for $primary", exception.message)
++    }
++
++    @Test
++    fun `GIVEN primary is DateDesc WHEN creating with secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.DateDesc
++        val secondary = SortType.DateAsc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++        assertEquals("Secondary sorting criterion must be null for $primary", exception.message)
++    }
++
++    @Test
++    fun `GIVEN primary is ArrivalAsc WHEN creating with secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.ArrivalAsc
++        val secondary = SortType.DateDesc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++        assertEquals("Secondary sorting criterion must be null for $primary", exception.message)
++    }
++
++    @Test
++    fun `GIVEN primary is ArrivalDesc WHEN creating with secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.ArrivalDesc
++        val secondary = SortType.DateAsc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++        assertEquals("Secondary sorting criterion must be null for $primary", exception.message)
++    }
++
++    @Test
++    fun `GIVEN primary requires secondary WHEN creating without secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.UnreadAsc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = null)
++        }
++        assertEquals("Secondary sorting criterion is missing for $primary", exception.message)
++    }
++
++    @Test
++    fun `GIVEN primary requires secondary WHEN creating with unsupported secondary THEN it throws IllegalArgumentException`() {
++        // Arrange
++        val primary = SortType.UnreadAsc
++        val secondary = SortType.AttachmentDesc
++
++        // Act & Assert
++        val exception = assertFailsWith<IllegalArgumentException> {
++            SortCriteria(primary = primary, secondary = secondary)
++        }
++        assertEquals("Secondary sorting criterion $secondary is not supported for $primary", exception.message)
++    }
++    // endregion [Invalid constructions]
++}
+diff --git a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypesTest.kt b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccountTest.kt
+similarity index 60%
+rename from feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypesTest.kt
+rename to feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccountTest.kt
+index 867c6990104..beae0cc5b2a 100644
+--- a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortTypesTest.kt
++++ b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/domain/usecase/GetSortCriteriaPerAccountTest.kt
+@@ -11,57 +11,61 @@ import kotlinx.coroutines.test.runTest
+ import net.thunderbird.core.android.account.LegacyAccount
+ import net.thunderbird.feature.account.AccountIdFactory
+ import net.thunderbird.feature.mail.message.list.domain.DomainContract
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
+ import net.thunderbird.feature.mail.message.list.internal.fakes.FakeLegacyAccount
+ import net.thunderbird.feature.mail.message.list.internal.fakes.FakeLegacyAccountManager
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+ import net.thunderbird.core.android.account.SortType as DomainSortType
+ 
+ @OptIn(ExperimentalCoroutinesApi::class)
+-class GetSortTypesTest {
++class GetSortCriteriaPerAccountTest {
+ 
+     @Test
+     fun `invoke should return default sort type when accounts are empty`() = runTest {
+         // Arrange
+-        val defaultSortType = SortType.DateDesc
+-        val getDefaultSortType = spy(
+-            obj = DomainContract.UseCase.GetDefaultSortType { defaultSortType },
++        val defaultSortCriteria = SortCriteria(primary = SortType.DateDesc)
++        val getDefaultSortCriteria = spy(
++            obj = DomainContract.UseCase.GetDefaultSortCriteria { defaultSortCriteria },
+         )
+         val useCase = createTestSubject(
+             accounts = emptyList(),
+-            getDefaultSortType = getDefaultSortType,
++            getDefaultSortCriteria = getDefaultSortCriteria,
+         )
+ 
+         // Act
+         val result = useCase(accountIds = emptySet())
+ 
+         // Assert
+-        val expected = mapOf(null to defaultSortType)
++        val expected = mapOf(null to defaultSortCriteria)
+         assertThat(result).isEqualTo(expected)
+-        verifySuspend { getDefaultSortType() }
++        verifySuspend { getDefaultSortCriteria() }
+     }
+ 
+     @Test
+     fun `invoke should return map with default and account specific sort types`() = runTest {
+         // Arrange
+-        val defaultSortType = SortType.DateDesc
++        val defaultSortCriteria = SortCriteria(primary = SortType.DateDesc)
+         val accountId1 = AccountIdFactory.create()
+         val accountId2 = AccountIdFactory.create()
+ 
+         val account1 = FakeLegacyAccount(id = accountId1).copy(
+             sortType = DomainSortType.SORT_SUBJECT,
+-            sortAscending = mapOf(DomainSortType.SORT_SUBJECT to true),
++            sortAscending = mapOf(
++                DomainSortType.SORT_SUBJECT to true,
++                DomainSortType.SORT_DATE to true,
++            ),
+         )
+         val account2 = FakeLegacyAccount(id = accountId2).copy(
+             sortType = DomainSortType.SORT_DATE,
+             sortAscending = mapOf(DomainSortType.SORT_DATE to false),
+         )
+ 
+-        val getDefaultSortType = spy(
+-            obj = DomainContract.UseCase.GetDefaultSortType { defaultSortType },
++        val getDefaultSortCriteria = spy(
++            obj = DomainContract.UseCase.GetDefaultSortCriteria { defaultSortCriteria },
+         )
+         val useCase = createTestSubject(
+             accounts = listOf(account1, account2),
+-            getDefaultSortType = getDefaultSortType,
++            getDefaultSortCriteria = getDefaultSortCriteria,
+         )
+ 
+         // Act
+@@ -69,18 +73,18 @@ class GetSortTypesTest {
+ 
+         // Assert
+         val expected = mapOf(
+-            null to defaultSortType,
+-            accountId1 to SortType.SubjectAsc,
+-            accountId2 to SortType.DateDesc,
++            null to defaultSortCriteria,
++            accountId1 to SortCriteria(primary = SortType.SubjectAsc, secondary = SortType.DateAsc),
++            accountId2 to SortCriteria(primary = SortType.DateDesc),
+         )
+         assertThat(result).isEqualTo(expected)
+-        verifySuspend { getDefaultSortType() }
++        verifySuspend { getDefaultSortCriteria() }
+     }
+ 
+     @Test
+     fun `invoke should use false for ascending if not found in sortAscending map`() = runTest {
+         // Arrange
+-        val defaultSortType = SortType.DateDesc
++        val defaultSortCriteria = SortCriteria(primary = SortType.DateDesc)
+         val accountId = AccountIdFactory.create()
+ 
+         val account = FakeLegacyAccount(id = accountId).copy(
+@@ -88,12 +92,12 @@ class GetSortTypesTest {
+             sortAscending = emptyMap(),
+         )
+ 
+-        val getDefaultSortType = spy(
+-            obj = DomainContract.UseCase.GetDefaultSortType { defaultSortType },
++        val getDefaultSortCriteria = spy(
++            obj = DomainContract.UseCase.GetDefaultSortCriteria { defaultSortCriteria },
+         )
+         val useCase = createTestSubject(
+             accounts = listOf(account),
+-            getDefaultSortType = getDefaultSortType,
++            getDefaultSortCriteria = getDefaultSortCriteria,
+         )
+ 
+         // Act
+@@ -101,19 +105,19 @@ class GetSortTypesTest {
+ 
+         // Assert
+         val expected = mapOf(
+-            null to defaultSortType,
+-            accountId to SortType.ArrivalDesc,
++            null to defaultSortCriteria,
++            accountId to SortCriteria(primary = SortType.ArrivalDesc),
+         )
+         assertThat(result).isEqualTo(expected)
+-        verifySuspend { getDefaultSortType() }
++        verifySuspend { getDefaultSortCriteria() }
+     }
+ 
+     private fun createTestSubject(
+         accounts: List<LegacyAccount>,
+-        getDefaultSortType: DomainContract.UseCase.GetDefaultSortType,
+-    ): GetSortTypes = GetSortTypes(
++        getDefaultSortCriteria: DomainContract.UseCase.GetDefaultSortCriteria,
++    ): GetSortCriteriaPerAccount = GetSortCriteriaPerAccount(
+         accountManager = FakeLegacyAccountManager(accounts = accounts),
+-        getDefaultSortType = getDefaultSortType,
++        getDefaultSortCriteria = getDefaultSortCriteria,
+         ioDispatcher = UnconfinedTestDispatcher(),
+     )
+ }
+diff --git a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/MessageListStateMachineTest.kt b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/MessageListStateMachineTest.kt
+index 481383443b2..b3aec3c0d74 100644
+--- a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/MessageListStateMachineTest.kt
++++ b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/machine/MessageListStateMachineTest.kt
+@@ -27,6 +27,8 @@ import net.thunderbird.core.preference.display.visualSettings.message.list.Messa
+ import net.thunderbird.core.preference.display.visualSettings.message.list.UiDensity
+ import net.thunderbird.feature.account.AccountId
+ import net.thunderbird.feature.account.AccountIdFactory
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
+ import net.thunderbird.feature.mail.message.list.preferences.ActionRequiringUserConfirmation
+ import net.thunderbird.feature.mail.message.list.preferences.MessageListPreferences
+ import net.thunderbird.feature.mail.message.list.ui.event.MessageItemEvent
+@@ -39,7 +41,6 @@ import net.thunderbird.feature.mail.message.list.ui.state.MessageItemUi
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageItemUi.State
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageListMetadata
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+ 
+ @Suppress("MaxLineLength")
+ @OptIn(ExperimentalCoroutinesApi::class)
+@@ -109,7 +110,7 @@ class MessageListStateMachineTest {
+             advanceUntilIdle()
+ 
+             // Act
+-            stateMachine.process(event = MessageListEvent.SortTypesLoaded(emptyMap()))
++            stateMachine.process(event = MessageListEvent.SortCriteriaLoaded(emptyMap()))
+ 
+             // Assert
+             stateMachine.currentState.test {
+@@ -142,7 +143,7 @@ class MessageListStateMachineTest {
+         // Arrange
+         val stateMachine = createStateMachine()
+         val preferences = createMessageListPreferences()
+-        val sortTypes = mapOf<AccountId?, SortType>(null to SortType.DateDesc)
++        val sortCriteriaPerAccount = mapOf<AccountId?, SortCriteria>(null to SortCriteria(SortType.DateDesc))
+         val swipeActions = mapOf<AccountId, SwipeActions>(
+             AccountIdFactory.create() to SwipeActions(SwipeAction.None, SwipeAction.None),
+         )
+@@ -158,7 +159,7 @@ class MessageListStateMachineTest {
+             stateMachine.process(MessageListEvent.UpdatePreferences(preferences))
+             assertThat(awaitItem()).isInstanceOf<MessageListState.WarmingUp>()
+ 
+-            stateMachine.process(MessageListEvent.SortTypesLoaded(sortTypes))
++            stateMachine.process(MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+             assertThat(awaitItem()).isInstanceOf<MessageListState.WarmingUp>()
+ 
+             stateMachine.process(MessageListEvent.SwipeActionsLoaded(swipeActions))
+@@ -171,7 +172,7 @@ class MessageListStateMachineTest {
+                     prop(MessageListState.LoadingMessages::progress).isEqualTo(0f)
+                     transform { it.metadata }.all {
+                         prop(MessageListMetadata::swipeActions).isEqualTo(swipeActions)
+-                        prop(MessageListMetadata::selectedSortTypes).isEqualTo(sortTypes)
++                        prop(MessageListMetadata::sortCriteriaPerAccount).isEqualTo(sortCriteriaPerAccount)
+                         prop(MessageListMetadata::folder).isNull()
+                     }
+                 }
+@@ -262,13 +263,14 @@ class MessageListStateMachineTest {
+             val preferences: MessageListPreferences = createMessageListPreferences(
+                 density = UiDensity.Compact,
+             )
+-            val sortTypes: Map<AccountId?, SortType> = mapOf(accountId to SortType.DateDesc)
++            val sortCriteriaPerAccount: Map<AccountId?, SortCriteria> =
++                mapOf(accountId to SortCriteria(SortType.DateDesc))
+             val swipeActions: Map<AccountId, SwipeActions> = mapOf(
+                 accountId to SwipeActions(SwipeAction.None, SwipeAction.None),
+             )
+             val stateMachine = createStateMachineOnLoadingState(
+                 preferences = preferences,
+-                sortTypes = sortTypes,
++                sortCriteriaPerAccount = sortCriteriaPerAccount,
+                 swipeActions = swipeActions,
+             )
+             advanceUntilIdle()
+@@ -296,7 +298,7 @@ class MessageListStateMachineTest {
+                             prop(MessageListMetadata::folder).isNull()
+                             prop(MessageListMetadata::activeMessage).isNull()
+                             prop(MessageListMetadata::swipeActions).isEqualTo(swipeActions)
+-                            prop(MessageListMetadata::selectedSortTypes).isEqualTo(sortTypes)
++                            prop(MessageListMetadata::sortCriteriaPerAccount).isEqualTo(sortCriteriaPerAccount)
+                         }
+                     }
+             }
+@@ -548,7 +550,7 @@ class MessageListStateMachineTest {
+ 
+     private suspend fun TestScope.createStateMachineOnLoadingState(
+         preferences: MessageListPreferences = createMessageListPreferences(),
+-        sortTypes: Map<AccountId?, SortType> = mapOf(null to SortType.DateDesc),
++        sortCriteriaPerAccount: Map<AccountId?, SortCriteria> = mapOf(null to SortCriteria(SortType.DateDesc)),
+         swipeActions: Map<AccountId, SwipeActions> = mapOf(
+             AccountIdFactory.create() to SwipeActions(SwipeAction.None, SwipeAction.None),
+         ),
+@@ -556,7 +558,7 @@ class MessageListStateMachineTest {
+         val stateMachine = createStateMachine()
+         advanceUntilIdle()
+         stateMachine.process(event = MessageListEvent.UpdatePreferences(preferences))
+-        stateMachine.process(event = MessageListEvent.SortTypesLoaded(sortTypes))
++        stateMachine.process(event = MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+         stateMachine.process(event = MessageListEvent.SwipeActionsLoaded(swipeActions))
+         stateMachine.process(event = MessageListEvent.AllConfigsReady)
+         advanceUntilIdle()
+@@ -566,7 +568,7 @@ class MessageListStateMachineTest {
+     private suspend fun TestScope.createStateMachineOnLoadedState(
+         messages: List<MessageItemUi>,
+         preferences: MessageListPreferences = createMessageListPreferences(),
+-        sortTypes: Map<AccountId?, SortType> = mapOf(null to SortType.DateDesc),
++        sortCriteriaPerAccount: Map<AccountId?, SortCriteria> = mapOf(null to SortCriteria(SortType.DateDesc)),
+         swipeActions: Map<AccountId, SwipeActions> = mapOf(
+             AccountIdFactory.create() to SwipeActions(SwipeAction.None, SwipeAction.None),
+         ),
+@@ -574,7 +576,7 @@ class MessageListStateMachineTest {
+         val stateMachine = createStateMachine()
+         advanceUntilIdle()
+         stateMachine.process(event = MessageListEvent.UpdatePreferences(preferences))
+-        stateMachine.process(event = MessageListEvent.SortTypesLoaded(sortTypes))
++        stateMachine.process(event = MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+         stateMachine.process(event = MessageListEvent.SwipeActionsLoaded(swipeActions))
+         stateMachine.process(event = MessageListEvent.AllConfigsReady)
+         stateMachine.process(event = MessageListEvent.UpdateLoadingProgress(progress = 1f))
+@@ -586,7 +588,7 @@ class MessageListStateMachineTest {
+     private suspend fun TestScope.createStateMachineOnSearchingMessages(
+         messages: List<MessageItemUi>,
+         preferences: MessageListPreferences = createMessageListPreferences(),
+-        sortTypes: Map<AccountId?, SortType> = mapOf(null to SortType.DateDesc),
++        sortCriteriaPerAccount: Map<AccountId?, SortCriteria> = mapOf(null to SortCriteria(SortType.DateDesc)),
+         swipeActions: Map<AccountId, SwipeActions> = mapOf(
+             AccountIdFactory.create() to SwipeActions(SwipeAction.None, SwipeAction.None),
+         ),
+@@ -594,7 +596,7 @@ class MessageListStateMachineTest {
+         val stateMachine = createStateMachine()
+         advanceUntilIdle()
+         stateMachine.process(MessageListEvent.UpdatePreferences(preferences))
+-        stateMachine.process(MessageListEvent.SortTypesLoaded(sortTypes))
++        stateMachine.process(MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+         stateMachine.process(MessageListEvent.SwipeActionsLoaded(swipeActions))
+         stateMachine.process(event = MessageListEvent.AllConfigsReady)
+         stateMachine.process(event = MessageListEvent.UpdateLoadingProgress(progress = 1f))
+@@ -607,7 +609,7 @@ class MessageListStateMachineTest {
+     private suspend fun TestScope.createStateMachineOnSelectingMessages(
+         messages: List<MessageItemUi>,
+         preferences: MessageListPreferences = createMessageListPreferences(),
+-        sortTypes: Map<AccountId?, SortType> = mapOf(null to SortType.DateDesc),
++        sortCriteriaPerAccount: Map<AccountId?, SortCriteria> = mapOf(null to SortCriteria(SortType.DateDesc)),
+         swipeActions: Map<AccountId, SwipeActions> = mapOf(
+             AccountIdFactory.create() to SwipeActions(SwipeAction.None, SwipeAction.None),
+         ),
+@@ -615,7 +617,7 @@ class MessageListStateMachineTest {
+         val stateMachine = createStateMachine()
+         advanceUntilIdle()
+         stateMachine.process(event = MessageListEvent.UpdatePreferences(preferences))
+-        stateMachine.process(event = MessageListEvent.SortTypesLoaded(sortTypes))
++        stateMachine.process(event = MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+         stateMachine.process(event = MessageListEvent.SwipeActionsLoaded(swipeActions))
+         stateMachine.process(event = MessageListEvent.AllConfigsReady)
+         stateMachine.process(event = MessageListEvent.UpdateLoadingProgress(progress = 1f))
+diff --git a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffectTest.kt b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffectTest.kt
+new file mode 100644
+index 00000000000..e1f691ca579
+--- /dev/null
++++ b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/ChangeSortCriteriaSideEffectTest.kt
+@@ -0,0 +1,106 @@
++package net.thunderbird.feature.mail.message.list.internal.ui.state.sideeffect
++
++import androidx.compose.ui.graphics.Color
++import assertk.assertFailure
++import assertk.assertThat
++import assertk.assertions.hasMessage
++import assertk.assertions.isFalse
++import assertk.assertions.isInstanceOf
++import assertk.assertions.isTrue
++import dev.mokkery.mock
++import kotlin.test.Test
++import kotlinx.collections.immutable.persistentMapOf
++import kotlinx.coroutines.test.runTest
++import net.thunderbird.core.logging.testing.TestLogger
++import net.thunderbird.feature.account.AccountId
++import net.thunderbird.feature.account.AccountIdFactory
++import net.thunderbird.feature.mail.folder.api.FolderType
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
++import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
++import net.thunderbird.feature.mail.message.list.ui.state.Account
++import net.thunderbird.feature.mail.message.list.ui.state.Folder
++import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
++
++class ChangeSortCriteriaSideEffectTest {
++    @Test
++    fun `accept() should return true if event is ChangeSortCriteria`() = runTest {
++        // Arrange
++        val testSubject = ChangeSortCriteriaSideEffect(
++            dispatch = {},
++            logger = TestLogger(),
++            updateSortCriteria = mock(),
++        )
++
++        // Act
++        val actual = testSubject.accept(
++            event = MessageListEvent.ChangeSortCriteria(
++                accountId = null,
++                sortCriteria = SortCriteria(primary = SortType.DateDesc),
++            ),
++            newState = MessageListState.WarmingUp(),
++        )
++
++        // Assert
++        assertThat(actual).isTrue()
++    }
++
++    @Test
++    fun `accept() should return false if event is not ChangeSortCriteria`() = runTest {
++        // Arrange
++        val testSubject = ChangeSortCriteriaSideEffect(
++            dispatch = {},
++            logger = TestLogger(),
++            updateSortCriteria = mock(),
++        )
++
++        // Act
++        val actual = testSubject.accept(
++            event = MessageListEvent.LoadMore,
++            newState = MessageListState.WarmingUp(),
++        )
++
++        // Assert
++        assertThat(actual).isFalse()
++    }
++
++    @Test
++    fun `handle() should throw IllegalArgumentException if newSortCriteria is null`() = runTest {
++        // Arrange
++        val accountIdMissingSortCriteria = AccountIdFactory.create()
++        val accountMissingSortCriteria = Account(id = accountIdMissingSortCriteria, color = Color.Unspecified)
++        val sortCriteriaPerAccount = persistentMapOf<AccountId?, SortCriteria>(
++            AccountIdFactory.create() to SortCriteria(primary = SortType.DateDesc),
++            AccountIdFactory.create() to SortCriteria(primary = SortType.ArrivalAsc),
++        )
++
++        val testSubject = ChangeSortCriteriaSideEffect(
++            dispatch = {},
++            logger = TestLogger(),
++            updateSortCriteria = { _, _ -> error("should not be called") },
++        )
++
++        val oldState = MessageListState.WarmingUp()
++        val newState = oldState.withMetadata {
++            copy(
++                folder = Folder(
++                    id = "mock",
++                    account = accountMissingSortCriteria,
++                    name = "mock",
++                    type = FolderType.INBOX,
++                ),
++                sortCriteriaPerAccount = sortCriteriaPerAccount,
++            )
++        }
++
++        // Act
++        val actual = assertFailure {
++            testSubject.handle(oldState, newState)
++        }
++
++        // Assert
++        actual
++            .isInstanceOf(IllegalArgumentException::class)
++            .hasMessage("The new sort criteria for account $accountIdMissingSortCriteria must not be null")
++    }
++}
+diff --git a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandlerTest.kt b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandlerTest.kt
+index cecd66ec4cd..b66cfd0cb8e 100644
+--- a/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandlerTest.kt
++++ b/feature/mail/message/list/internal/src/test/kotlin/net/thunderbird/feature/mail/message/list/internal/ui/state/sideeffect/LoadSortTypeStateSideEffectHandlerTest.kt
+@@ -11,9 +11,10 @@ import net.thunderbird.core.logging.testing.TestLogger
+ import net.thunderbird.feature.account.AccountId
+ import net.thunderbird.feature.account.AccountIdFactory
+ import net.thunderbird.feature.mail.message.list.domain.DomainContract
++import net.thunderbird.feature.mail.message.list.domain.model.SortCriteria
++import net.thunderbird.feature.mail.message.list.domain.model.SortType
+ import net.thunderbird.feature.mail.message.list.ui.event.MessageListEvent
+ import net.thunderbird.feature.mail.message.list.ui.state.MessageListState
+-import net.thunderbird.feature.mail.message.list.ui.state.SortType
+ import org.junit.Test
+ 
+ class LoadSortTypeStateSideEffectHandlerTest {
+@@ -51,11 +52,12 @@ class LoadSortTypeStateSideEffectHandlerTest {
+         val logger = TestLogger()
+         val accounts = setOf(AccountIdFactory.create())
+         val dispatch = spy<suspend (MessageListEvent) -> Unit>(obj = {})
+-        val sortTypes: Map<AccountId?, SortType> = mapOf(accounts.first() to SortType.DateDesc)
+-        val fakeGetSortTypes = spy<DomainContract.UseCase.GetSortTypes>(FakeGetSortTypes(sortTypes))
++        val sortCriteriaPerAccount = mapOf(accounts.firstOrNull() to SortCriteria(primary = SortType.DateDesc))
++        val fakeGetSortCriteriaPerAccount =
++            spy<DomainContract.UseCase.GetSortCriteriaPerAccount>(FakeGetSortCriteriaPerAccount(sortCriteriaPerAccount))
+         val handler = createTestSubject(
+             accounts = accounts,
+-            getSortTypes = fakeGetSortTypes,
++            getSortCriteriaPerAccount = fakeGetSortCriteriaPerAccount,
+             dispatch = dispatch,
+         )
+ 
+@@ -64,26 +66,26 @@ class LoadSortTypeStateSideEffectHandlerTest {
+ 
+         // Assert
+         verifySuspend {
+-            fakeGetSortTypes.invoke(accounts)
+-            dispatch(MessageListEvent.SortTypesLoaded(sortTypes))
++            fakeGetSortCriteriaPerAccount.invoke(accounts)
++            dispatch(MessageListEvent.SortCriteriaLoaded(sortCriteriaPerAccount))
+         }
+     }
+ 
+     private fun createTestSubject(
+-        getSortTypes: DomainContract.UseCase.GetSortTypes = FakeGetSortTypes(),
++        getSortCriteriaPerAccount: DomainContract.UseCase.GetSortCriteriaPerAccount = FakeGetSortCriteriaPerAccount(),
+         logger: Logger = TestLogger(),
+         accounts: Set<AccountId> = setOf(AccountIdFactory.create()),
+         dispatch: suspend (MessageListEvent) -> Unit = {},
+-    ) = LoadSortTypeStateSideEffectHandler(
++    ) = LoadSortCriteriaStateSideEffectHandler(
+         accounts = accounts,
+         dispatch = dispatch,
+         logger = logger,
+-        getSortTypes = getSortTypes,
++        getSortCriteriaPerAccount = getSortCriteriaPerAccount,
+     )
+ 
+-    private class FakeGetSortTypes(
+-        private val sortTypes: Map<AccountId?, SortType> = emptyMap(),
+-    ) : DomainContract.UseCase.GetSortTypes {
+-        override suspend fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortType> = sortTypes
++    private class FakeGetSortCriteriaPerAccount(
++        private val sortCriteriaPerAccount: Map<AccountId?, SortCriteria> = emptyMap(),
++    ) : DomainContract.UseCase.GetSortCriteriaPerAccount {
++        override suspend fun invoke(accountIds: Set<AccountId>): Map<AccountId?, SortCriteria> = sortCriteriaPerAccount
+     }
+ }
