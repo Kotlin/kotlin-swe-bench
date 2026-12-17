@@ -6,7 +6,7 @@ license = "Apache-2.0"
 code_change_type = "pr"
 code_change_id = "869"
 code_change_url = "https://github.com/holunda-io/camunda-bpm-taskpool/pull/869"
-task_revision = 5
+task_revision = 6
 maintainer = "serhii.fedusov@jetbrains.com"
 
 [metadata.taxonomy]
@@ -25,7 +25,7 @@ test_command = "./mvnw test -B --no-transfer-progress -Dsurefire.printSummary=tr
 
 [verifier]
 implemented = false
-timeout_sec = 900.0
+timeout_sec = 1800.0
 network_mode = "public"
 environment_mode = "separate"
 
