@@ -272,7 +272,10 @@
     "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_dataentry_query",
     "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_task_query",
     "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_task_with_dataentry_query",
-    "io.holunda.polyflow.view.query.task.TasksForApplicationQueryTest should filter by application"
+    "io.holunda.polyflow.view.query.task.TasksForApplicationQueryTest should filter by application",
+    "io.holunda.polyflow.view.jpa.data.DataEntryRepositoryITest",
+    "io.holunda.polyflow.view.jpa.task.TaskRepositoryITest",
+    "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceDataEntryITest"
   ],
   "p2p_tests": [
     "io.holunda.camunda.taskpool.api.business.ProcessingTypeTest",
@@ -682,7 +685,10 @@
       "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_dataentry_query",
       "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_task_query",
       "io.holunda.polyflow.view.query.PageableSortableQueryTest should_sanitize_task_with_dataentry_query",
-      "io.holunda.polyflow.view.query.task.TasksForApplicationQueryTest should filter by application"
+      "io.holunda.polyflow.view.query.task.TasksForApplicationQueryTest should filter by application",
+      "io.holunda.polyflow.view.jpa.data.DataEntryRepositoryITest",
+      "io.holunda.polyflow.view.jpa.task.TaskRepositoryITest",
+      "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceDataEntryITest"
     ],
     "skipped_tests": []
   },

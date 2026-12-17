@@ -341,7 +341,12 @@
     "io.holunda.polyflow.view.jpa.task.TaskEntityTest"
   ],
   "s2p_tests": [],
-  "n2p_tests": [],
+  "n2p_tests": [
+    "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceTaskRegressionTest.should or-compose filters on same attribute when querying tasks",
+    "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceTaskRegressionTest.should or-compose filters on same attribute when querying data entries",
+    "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceTaskRegressionTest.should or-compose filters on same attribute when filtering on task payload",
+    "io.holunda.polyflow.view.jpa.JpaPolyflowViewServiceTaskRegressionTest.should or-compose filters on same attribute when filtering on data entry payload"
+  ],
   "test_patch_result": {
     "passed_tests": [
       "io.holunda.camunda.taskpool.api.business.ProcessingTypeTest",

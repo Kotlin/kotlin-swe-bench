@@ -66,6 +66,23 @@ git apply --whitespace=nowarn /tests/test.patch
 
 ./mvnw test -B --no-transfer-progress -Dsurefire.printSummary=true && find . -name '*.xml' -path '*/surefire-reports/*' -exec cat {} + || true
 
+# The parent pom's surefire excludes keep the *ITest classes out of the run above, so the
+# three classes test.patch changes never executed, and a patch that only made them compile
+# passed. Run them now. -Dtest also names every class the first run executed: the pom sets
+# failIfNoTests=true, which a -D property cannot override, so a module with no match fails.
+tests=$(python3 - <<'PY'
+import glob
+import xml.etree.ElementTree as ET
+
+names = {"DataEntryRepositoryITest", "TaskRepositoryITest", "JpaPolyflowViewServiceDataEntryITest"}
+for path in glob.glob("**/surefire-reports/TEST-*.xml", recursive=True):
+    for case in ET.parse(path).iter("testcase"):
+        names.add(case.get("classname", "").split(".")[-1].split("$")[0])
+print(",".join(sorted(names - {""})))
+PY
+)
+./mvnw test -B --no-transfer-progress -pl view/jpa -am -Dtest="$tests" -Dsurefire.failIfNoSpecifiedTests=false || true
+
 XML_OUT=/logs/verifier/all-testsuites.xml
 if bash /tests/kotlin_logs_collector.sh --root . --output "$XML_OUT" 2>/dev/null; then
   python3 /tests/junit_compare.py \

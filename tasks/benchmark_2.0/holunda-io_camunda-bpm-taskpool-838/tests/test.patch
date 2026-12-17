@@ -1,21 +1,40 @@
 diff --git a/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/JpaPolyflowViewServiceTaskITest.kt b/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/JpaPolyflowViewServiceTaskITest.kt
-index 57e414d3e..605859a12 100644
 --- a/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/JpaPolyflowViewServiceTaskITest.kt
 +++ b/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/JpaPolyflowViewServiceTaskITest.kt
-@@ -214,7 +214,7 @@ internal class JpaPolyflowViewServiceTaskITest {
+@@ -45,7 +45,7 @@
+ )
+ @ActiveProfiles("itest", "mock-query-emitter")
+ @Transactional
+-internal class JpaPolyflowViewServiceTaskITest {
++internal class JpaPolyflowViewServiceTaskRegressionTest {
+ 
+   private val emittedQueryUpdates: MutableList<QueryUpdate<Any>> = mutableListOf()
+ 
+@@ -195,7 +195,7 @@
+         name = "task name 4",
+         priority = 10,
+         sourceReference = processReference().toSourceReference(),
+-        payload = createVariables().apply { putAll(payload) },
++        payload = createVariables().apply { putAll(payload + ("key" to "not-value")) },
+         correlations = newCorrelations().apply {
+           put(dataType1, dataId1)
+           put(dataType2, dataId2)
+@@ -214,9 +214,9 @@
          entryId = dataId2,
          type = "Test",
          applicationName = "test-application",
 -        name = "Test Entry 1",
 +        name = "Test Entry 2",
          state = ProcessingType.IN_PROGRESS.of("In progress"),
-         payload = serialize(payload = payload, mapper = objectMapper),
+-        payload = serialize(payload = payload, mapper = objectMapper),
++        payload = serialize(payload = payload + ("key" to "not-value"), mapper = objectMapper),
          authorizations = listOf(
-@@ -365,6 +365,57 @@ internal class JpaPolyflowViewServiceTaskITest {
-   }
+           AuthorizationChange.addUser("zoro")
+         ),
+@@ -366,6 +366,61 @@
  
  
-+  @Test
+   @Test
 +  fun `should or-compose filters on same attribute when querying tasks`() {
 +    val kermit = jpaPolyflowViewService.query(
 +      TasksForUserQuery(
@@ -37,6 +56,8 @@ index 57e414d3e..605859a12 100644
 +      )
 +    )
 +    assertThat(kermit.elements).hasSize(2)
++    assertThat(kermit.elements.flatMap { it.dataEntries }.map { it.entryId }.toSet())
++      .containsExactlyInAnyOrder(dataId1, dataId2)
 +  }
 +
 +  @Test
@@ -46,7 +67,7 @@ index 57e414d3e..605859a12 100644
 +      TasksForUserQuery(
 +        user = User("zoro", setOf("strawhats")),
 +        assignedToMeOnly = false,
-+        filters = listOf("key=value", "key.not-value")
++        filters = listOf("key=value", "key=not-value")
 +      )
 +    )
 +    assertThat(kermit.elements).hasSize(2)
@@ -59,16 +80,19 @@ index 57e414d3e..605859a12 100644
 +      TasksWithDataEntriesForUserQuery(
 +        user = User("zoro", setOf("strawhats")),
 +        assignedToMeOnly = false,
-+        filters = listOf("key=value", "key.not-value")
++        filters = listOf("key=value", "key=not-value")
 +      )
 +    )
 +    assertThat(kermit.elements).hasSize(2)
++    assertThat(kermit.elements.flatMap { it.dataEntries }.map { it.entryId }.toSet())
++      .containsExactlyInAnyOrder(dataId1, dataId2)
 +  }
 +
 +
-   @Test
++  @Test
    fun `should find the task by group`() {
      val unassigned = jpaPolyflowViewService.query(TasksForGroupQuery(user = User("other", setOf("muppets")), includeAssigned = false))
+     assertThat(unassigned.elements).isEmpty()
 diff --git a/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/SpecificationTest.kt b/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/SpecificationTest.kt
 index fb7f95bb2..bb81e5bf9 100644
 --- a/view/jpa/src/test/kotlin/io/holunda/polyflow/view/jpa/SpecificationTest.kt
