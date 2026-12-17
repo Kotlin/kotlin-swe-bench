@@ -139,8 +139,22 @@ index 4a9fa136c..4ce9f227f 100644
          else -> throw IllegalArgumentException("JPA View found unsupported task attribute for equals comparison: ${this.name}.")
        }
      }
+diff --git a/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/data/DataEntryRepository.kt b/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/data/DataEntryRepository.kt
+index 1c6380ae..68f82ce7 100644
+--- a/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/data/DataEntryRepository.kt
++++ b/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/data/DataEntryRepository.kt
+@@ -87,7 +87,8 @@ interface DataEntryRepository : CrudRepository<DataEntryEntity, DataEntryId>, Jp
+      * Specification for checking the payload attribute.
+      */
+     fun hasDataEntryPayloadAttribute(name: String, value: String): Specification<DataEntryEntity> =
+-      Specification { dataEntry, _, builder ->
++      Specification { dataEntry, query, builder ->
++        query.distinct(true)
+         val join = dataEntry.join<DataEntryEntity, Set<PayloadAttribute>>(DataEntryEntity::payloadAttributes.name)
+         val pathEquals = builder.equal(
+           join.get<String>(PayloadAttribute::path.name),
 diff --git a/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/task/TaskRepository.kt b/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/task/TaskRepository.kt
-index 3e347c58f..8ed1690a8 100644
+index 3e347c58..3ca91e82 100644
 --- a/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/task/TaskRepository.kt
 +++ b/view/jpa/src/main/kotlin/io/holunda/polyflow/view/jpa/task/TaskRepository.kt
 @@ -86,6 +86,17 @@ interface TaskRepository : CrudRepository<TaskEntity, String>, JpaSpecificationE
@@ -161,6 +175,16 @@ index 3e347c58f..8ed1690a8 100644
      /**
       * Specification for checking the due date.
       */
+@@ -228,7 +239,8 @@ interface TaskRepository : CrudRepository<TaskEntity, String>, JpaSpecificationE
+      * Specification for checking the payload attribute of a task.
+      */
+     fun hasTaskPayloadAttribute(name: String, value: String): Specification<TaskEntity> =
+-      Specification { task, _, builder ->
++      Specification { task, query, builder ->
++        query.distinct(true)
+         val join = task.join<TaskEntity, Set<PayloadAttribute>>(TaskEntity::payloadAttributes.name)
+         val pathEquals = builder.equal(
+           join.get<String>(PayloadAttribute::path.name),
 diff --git a/view/view-api/src/main/kotlin/filter/Filter.kt b/view/view-api/src/main/kotlin/filter/Filter.kt
 index eab6dd3e0..2d2cebe9a 100755
 --- a/view/view-api/src/main/kotlin/filter/Filter.kt
