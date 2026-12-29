@@ -13,7 +13,7 @@ The dataset consists of 101 tasks. 71 tasks are mined from the open-source repos
 |---|---|---:|
 | [thunderbird/thunderbird-android](https://github.com/thunderbird/thunderbird-android) | Apache-2.0 | 13 |
 | [wordpress-mobile/WordPress-Android](https://github.com/wordpress-mobile/WordPress-Android) | GPL-2.0 | 12 |
-| [ankidroid/Anki-Android](https://github.com/ankidroid/Anki-Android) | GPL-3.0 | 6 |
+| [ankidroid/Anki-Android](https://github.com/ankidroid/Anki-Android) | GPL-3.0 | 7 |
 | [bkbnio/kompendium](https://github.com/bkbnio/kompendium) | MIT | 3 |
 | [detekt/detekt](https://github.com/detekt/detekt) | Apache-2.0 | 3 |
 | [graphql-java-kickstart/graphql-java-tools](https://github.com/graphql-java-kickstart/graphql-java-tools) | MIT | 3 |

@@ -1,0 +1,11 @@
+# From-source recipe for ghcr.io/goldpatch/kotlin-swe-bench/ankidroid_anki-android:persistent-pr-22273
+# (build context: this debug/ directory). Starts from the benchmark's AnkiDroid persistent image, checks out the
+# task's base commit, seals the history and warms the Gradle/Robolectric caches by running the full unit-test task once.
+FROM ghcr.io/jetbrains/kotlin-swe-bench-2/ankidroid_anki-android:persistent-pr-19367
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends tmux python3 && (pip install --quiet asciinema || true) && rm -rf /var/lib/apt/lists/*
+COPY check_git_changes.sh prepare.sh seal_git_history.sh /home/
+RUN cd /home/Anki-Android && (git remote remove origin 2>/dev/null || true) && git remote add origin https://github.com/ankidroid/Anki-Android.git && git fetch --depth 1 origin ffe1bbde24fbc994b66c3a83cb153722dfdcdd39
+RUN bash /home/prepare.sh
+RUN chmod +x /home/*.sh
+WORKDIR /home/Anki-Android
